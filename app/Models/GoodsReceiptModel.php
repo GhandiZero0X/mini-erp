@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-use App\Services\DocumentNumberService;
 use App\Exceptions\InsufficientStockException;
+use App\Services\DocumentNumberService;
 use App\Services\StockService;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Model;
@@ -78,12 +78,13 @@ class GoodsReceiptModel extends Model
         return $row;
     }
 
-    /** Item GR beserta produk dan kuantitas dipesan pada PO. */
-    /** Item GR beserta produk dan kuantitas dipesan pada PO. */
+    /** Item GR beserta produk dan kuantitas efektif dipesan pada PO. */
     public function itemsOf(int $grId): array
     {
         $rows = $this->db->query(
-            'SELECT gri.id, p.code, p.name, u.code AS unit, poi.quantity AS ordered, gri.quantity_received
+            'SELECT gri.id, p.code, p.name, u.code AS unit,
+                    (poi.quantity - poi.cancelled_qty) AS ordered,
+                    gri.quantity_received
             FROM goods_receipt_items gri
             JOIN purchase_order_items poi ON poi.id = gri.purchase_order_item_id
             JOIN products p ON p.id = poi.product_id
@@ -103,7 +104,8 @@ class GoodsReceiptModel extends Model
 
     /**
      * Simpan GR dari PO Approved dalam satu transaction (UC-09 langkah 6-7):
-     * kunci PO, hitung ulang sisa, simpan header + item, tambah stok, catat stock movement.
+     * kunci PO, hitung ulang sisa efektif (quantity - cancelled_qty - received), simpan header + item,
+     * tambah stok, catat stock movement.
      * Baris PO dikunci (FOR UPDATE) agar dua GR bersamaan untuk PO yang sama tidak bisa
      * sama-sama melewati sisa kuantitas. Gagal di mana pun = rollback penuh (BR-08).
      *
@@ -138,10 +140,11 @@ class GoodsReceiptModel extends Model
                 return ['status' => 'po_not_receivable'];                         // VR-10, BR-02
             }
 
-            // Sisa dihitung ulang setelah PO terkunci. Urut product_id naik (urutan kunci stok, anti-deadlock).
+            // Sisa dihitung ulang setelah PO terkunci menggunakan (quantity - cancelled_qty) - received.
+            // Urut product_id naik (urutan kunci stok, anti-deadlock).
             $active = Documents::GR_ACTIVE;
             $items  = $this->run(
-                "SELECT poi.id, poi.product_id, poi.quantity,
+                "SELECT poi.id, poi.product_id, poi.quantity, poi.cancelled_qty,
                         COALESCE((SELECT SUM(gri.quantity_received)
                                   FROM goods_receipt_items gri
                                   JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
@@ -152,20 +155,20 @@ class GoodsReceiptModel extends Model
                 [$poId]
             )->getResultArray();
 
-            $remaining  = [];
-            $totalLeft  = 0;
+            $remaining = [];
+            $totalLeft = 0;
             foreach ($items as $it) {
-                $left                 = max(0, (int) $it['quantity'] - (int) $it['received']);
+                $left                       = max(0, ((int) $it['quantity'] - (int) $it['cancelled_qty']) - (int) $it['received']);
                 $remaining[(int) $it['id']] = $left;
-                $totalLeft           += $left;
+                $totalLeft                 += $left;
             }
             if ($totalLeft === 0) {
                 $this->db->transRollback();
 
-                return ['status' => 'po_not_receivable'];                         // sudah diterima penuh
+                return ['status' => 'po_not_receivable'];                         // sudah diterima penuh / sisa dibatalkan
             }
 
-            $lines = [];
+            $lines   = [];
             $exceeds = false;
             foreach ($items as $it) {
                 $itemId = (int) $it['id'];
@@ -227,6 +230,7 @@ class GoodsReceiptModel extends Model
      */
     public function cancel(int $id, int $userId, string $reason): array
     {
+        $items = [];
         $this->db->transBegin();
 
         try {
@@ -296,7 +300,7 @@ class GoodsReceiptModel extends Model
                 'status'  => 'insufficient_stock',
                 'product' => $productName ?? ('#' . $e->productId),
                 'stock'   => $e->available,
-                'needed'  => $e->requested,   // ← namanya 'requested', bukan 'required'
+                'needed'  => $e->requested,
             ];
         } catch (\Throwable $e) {
             $this->db->transRollback();

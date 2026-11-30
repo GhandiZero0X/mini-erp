@@ -28,7 +28,7 @@ class PurchaseOrderModel extends Model
         $this->select(
             'purchase_orders.id, purchase_orders.po_number, purchase_orders.po_date,
              purchase_orders.status, purchase_orders.total_amount, s.name AS supplier_name,
-             purchase_orders.cancel_reason', // <-- TAMBAHKAN INI
+             purchase_orders.cancel_reason',
             false
         )->join('suppliers s', 's.id = purchase_orders.supplier_id');
 
@@ -54,8 +54,8 @@ class PurchaseOrderModel extends Model
     }
 
     /**
-     * Daftar PO Approved yang masih memiliki sisa kuantitas belum diterima (UC-09 langkah 1, UI-07 untuk Gudang).
-     * Sisa dihitung dari item GR berstatus Aktif. Pager di $this->pager.
+     * Daftar PO Approved yang masih memiliki sisa kuantitas efektif belum diterima (UC-09 langkah 1, UI-07 untuk Gudang).
+     * Sisa dihitung dari (quantity - cancelled_qty) dikurangi item GR berstatus Aktif. Pager di $this->pager.
      */
     public function listReceivable(string $search = '', int $perPage = 10): array
     {
@@ -70,11 +70,11 @@ class PurchaseOrderModel extends Model
             ->where(
                 "EXISTS (SELECT 1 FROM purchase_order_items poi
                          WHERE poi.purchase_order_id = purchase_orders.id
-                           AND poi.quantity > COALESCE((SELECT SUM(gri.quantity_received)
-                                                        FROM goods_receipt_items gri
-                                                        JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
-                                                        WHERE gri.purchase_order_item_id = poi.id
-                                                          AND gr.status = '{$active}'), 0))",
+                           AND (poi.quantity - poi.cancelled_qty) > COALESCE((SELECT SUM(gri.quantity_received)
+                                                                              FROM goods_receipt_items gri
+                                                                              JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                                                                              WHERE gri.purchase_order_item_id = poi.id
+                                                                                AND gr.status = '{$active}'), 0))",
                 null,
                 false
             );
@@ -149,8 +149,8 @@ class PurchaseOrderModel extends Model
     }
 
     /**
-     * Item PO beserta kuantitas yang sudah diterima (dari GR berstatus Aktif).
-     * Sisa tidak disimpan, dihitung dari item GR Aktif. Bila tabel GR belum ada, diterima = 0.
+     * Item PO beserta kuantitas yang sudah diterima (dari GR berstatus Aktif) dan informasi pembatalan per baris.
+     * Sisa tidak disimpan, dihitung di Service dari (quantity - cancelled_qty - received).
      */
     public function itemsOf(int $poId): array
     {
@@ -165,22 +165,25 @@ class PurchaseOrderModel extends Model
 
         $rows = $this->db->query(
             "SELECT poi.id, poi.product_id, p.code, p.name,
-                    u.code AS unit,                                    -- ← GANTI (dulu p.unit)
-                    poi.quantity, poi.unit_price, poi.subtotal,
+                    u.code AS unit,
+                    poi.quantity, poi.cancelled_qty, poi.unit_price, poi.subtotal,
+                    poi.cancel_reason, poi.cancelled_at, xu.full_name AS cancelled_by_name,
                     {$received} AS received
             FROM purchase_order_items poi
             JOIN products p ON p.id = poi.product_id
-            JOIN units u ON u.id = p.unit_id                          -- ← BARU
+            JOIN units u ON u.id = p.unit_id
+            LEFT JOIN users xu ON xu.id = poi.cancelled_by
             WHERE poi.purchase_order_id = ?
             ORDER BY poi.id",
             [$poId]
         )->getResultArray();
 
         foreach ($rows as &$r) {
-            $r['id']         = (int) $r['id'];
-            $r['product_id'] = (int) $r['product_id'];
-            $r['quantity']   = (int) $r['quantity'];
-            $r['received']   = (int) $r['received'];
+            $r['id']            = (int) $r['id'];
+            $r['product_id']    = (int) $r['product_id'];
+            $r['quantity']      = (int) $r['quantity'];
+            $r['cancelled_qty'] = (int) $r['cancelled_qty'];
+            $r['received']      = (int) $r['received'];
         }
 
         return $rows;
@@ -222,7 +225,7 @@ class PurchaseOrderModel extends Model
             $r['id']        = (int) $r['id'];
             $r['max_stock'] = $r['max_stock'] !== null ? (int) $r['max_stock'] : null;
 
-            $cap                = $capacity[$r['id']] ?? null;
+            $cap                 = $capacity[$r['id']] ?? null;
             $r['available_room'] = ($r['max_stock'] !== null && $cap !== null)
                 ? (int) $cap['available_room']
                 : null;
@@ -388,6 +391,126 @@ class PurchaseOrderModel extends Model
 
             $this->db->transCommit();
             return 'ok';
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * Tutup sebagian / batalkan sisa item PO (short-close) pada status Approved.
+     * Kuantitas asli tidak diubah; subtotal & total_amount PO dihitung ulang dari kuantitas efektif.
+     * Bila seluruh item PO dibatalkan penuh dan tidak ada GR aktif, status PO diubah ke Dibatalkan.
+     *
+     * @return array{status: string, max?: int}
+     */
+    public function cancelItem(int $poId, int $itemId, int $cancelQty, int $userId, string $reason): array
+    {
+        $this->db->transBegin();
+
+        try {
+            $po = $this->run(
+                'SELECT status FROM purchase_orders WHERE id = ? FOR UPDATE',
+                [$poId]
+            )->getRowArray();
+
+            if (! $po) {
+                $this->db->transRollback();
+                return ['status' => 'not_found'];
+            }
+
+            if ($po['status'] !== Documents::PO_APPROVED) {
+                $this->db->transRollback();
+                return ['status' => 'not_approved'];
+            }
+
+            $item = $this->run(
+                'SELECT id, quantity, cancelled_qty, unit_price
+                   FROM purchase_order_items
+                  WHERE id = ? AND purchase_order_id = ?
+                  FOR UPDATE',
+                [$itemId, $poId]
+            )->getRowArray();
+
+            if (! $item) {
+                $this->db->transRollback();
+                return ['status' => 'item_not_found'];
+            }
+
+            $received = 0;
+            if ($this->db->tableExists('goods_receipt_items') && $this->db->tableExists('goods_receipts')) {
+                $grRow = $this->run(
+                    'SELECT COALESCE(SUM(gri.quantity_received), 0) AS total
+                       FROM goods_receipt_items gri
+                       JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+                      WHERE gri.purchase_order_item_id = ? AND gr.status = ?',
+                    [$itemId, Documents::GR_ACTIVE]
+                )->getRowArray();
+                $received = (int) ($grRow['total'] ?? 0);
+            }
+
+            $qty          = (int) $item['quantity'];
+            $prevCancel   = (int) $item['cancelled_qty'];
+            $maxCancelQty = max(0, $qty - $prevCancel - $received);
+
+            if ($cancelQty < 1 || $cancelQty > $maxCancelQty) {
+                $this->db->transRollback();
+                return ['status' => 'invalid_qty', 'max' => $maxCancelQty];
+            }
+
+            $newCancelledQty = $prevCancel + $cancelQty;
+            $effectiveQty    = $qty - $newCancelledQty;
+
+            $this->run(
+                "UPDATE purchase_order_items
+                    SET cancelled_qty = ?,
+                        subtotal      = (?::numeric * unit_price),
+                        cancel_reason = CASE
+                            WHEN cancel_reason IS NULL OR cancel_reason = '' THEN ?
+                            ELSE cancel_reason || ' | ' || ?
+                        END,
+                        cancelled_by  = ?,
+                        cancelled_at  = now()
+                  WHERE id = ?",
+                [$newCancelledQty, $effectiveQty, $reason, $reason, $userId, $itemId]
+            );
+
+            $this->run(
+                'UPDATE purchase_orders
+                    SET total_amount = COALESCE((
+                            SELECT SUM((quantity - cancelled_qty) * unit_price)
+                              FROM purchase_order_items
+                             WHERE purchase_order_id = ?
+                        ), 0),
+                        updated_at = now()
+                  WHERE id = ?',
+                [$poId, $poId]
+            );
+
+            $activeRow = $this->run(
+                'SELECT COALESCE(SUM(quantity - cancelled_qty), 0) AS total_effective
+                   FROM purchase_order_items
+                  WHERE purchase_order_id = ?',
+                [$poId]
+            )->getRowArray();
+
+            $hasActiveGr = $this->run(
+                'SELECT 1 FROM goods_receipts WHERE purchase_order_id = ? AND status = ? LIMIT 1',
+                [$poId, Documents::GR_ACTIVE]
+            )->getRowArray();
+
+            if ((int) ($activeRow['total_effective'] ?? 0) === 0 && ! $hasActiveGr) {
+                $this->run(
+                    'UPDATE purchase_orders
+                        SET status = ?, cancelled_by = ?, cancelled_at = now(),
+                            cancel_reason = ?, updated_at = now()
+                      WHERE id = ?',
+                    [Documents::PO_CANCELLED, $userId, $reason, $poId]
+                );
+            }
+
+            $this->db->transCommit();
+            return ['status' => 'ok'];
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;

@@ -1,14 +1,16 @@
 <?php
 /**
- * UI-09 Detail Purchase Order (setujui / batalkan). Variabel: $po (header + 'items', 'receipts', 'receivable'),
- * $canWrite, $canReceive, $errors (flash).
+ * UI-09 Detail Purchase Order (setujui / batalkan / short-close item).
+ * Variabel: $po (header + 'items', 'receipts', 'receivable'),
+ * $canWrite, $canApprove, $canReceive, $errors (flash).
  * Tombol Batalkan: UC-10. Bisa untuk Draft atau Approved, asalkan tidak ada GR aktif.
  */
 $this->extend('layouts/main');
 
 use Config\Documents;
 
-$isDraft = $po['status'] === Documents::PO_DRAFT;
+$isDraft     = $po['status'] === Documents::PO_DRAFT;
+$isApproved  = $po['status'] === Documents::PO_APPROVED;
 $isCancelled = $po['status'] === Documents::PO_CANCELLED;
 
 $hasActiveGR = false;
@@ -23,6 +25,8 @@ $canCancelPO = $canWrite
     && !$isCancelled
     && in_array($po['status'], [Documents::PO_DRAFT, Documents::PO_APPROVED], true)
     && !$hasActiveGR;
+
+$canCancelItem = ($canApprove ?? false) && $isApproved;
 
 $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
 ?>
@@ -142,6 +146,12 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
 .pod-name {
     font-weight: 600;
     overflow-wrap: anywhere;
+}
+
+.pod-item-cancel {
+    font-size: .78rem;
+    color: #b91c1c;
+    margin-top: .25rem;
 }
 
 .pod-qty {
@@ -327,12 +337,17 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
 </div>
 <?php endif; ?>
 
-<?php if ($canWrite && $po['status'] === Documents::PO_APPROVED && $hasActiveGR): ?>
+<?php if ($canWrite && $isApproved && $hasActiveGR): ?>
 <div class="pod-alert is-warn">
     <i class="bi bi-exclamation-triangle"></i>
     <div>
-        PO ini memiliki Goods Receipt aktif sehingga tidak dapat dibatalkan.
-        Batalkan seluruh GR terlebih dahulu melalui halaman detail masing-masing GR.
+        PO ini memiliki Goods Receipt aktif sehingga tidak dapat dibatalkan seluruhnya.
+        <?php if ($canCancelItem): ?>
+        Anda tetap dapat membatalkan sisa kuantitas per item melalui tombol aksi pada tabel produk di bawah.
+        <?php else: ?>
+        Hubungi Manajer untuk menutup sebagian sisa item, atau batalkan seluruh GR terlebih dahulu melalui halaman
+        detail masing-masing GR.
+        <?php endif; ?>
     </div>
 </div>
 <?php endif; ?>
@@ -356,7 +371,7 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
         </a>
         <?php endif; ?>
 
-        <?php if ($canApprove && $isDraft): ?>
+        <?php if (($canApprove ?? false) && $isDraft): ?>
         <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#approveModal">
             <i class="bi bi-check2-circle me-1"></i>Setujui
         </button>
@@ -427,22 +442,48 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
                 <tr>
                     <th>Produk</th>
                     <th style="width: 90px;">Satuan</th>
-                    <th class="text-end" style="width: 110px;">Dipesan</th>
+                    <th class="text-end" style="width: 130px;">Dipesan</th>
                     <th class="text-end" style="width: 110px;">Diterima</th>
                     <th class="text-end" style="width: 110px;">Sisa</th>
                     <th class="text-end" style="width: 150px;">Harga Satuan</th>
                     <th class="text-end" style="width: 160px;">Subtotal</th>
+                    <?php if ($canCancelItem): ?>
+                    <th class="text-end" style="width: 80px;">Aksi</th>
+                    <?php endif; ?>
                 </tr>
             </thead>
             <tbody>
                 <?php foreach ($po['items'] as $it): ?>
+                <?php
+                    $cancelledQty = (int) ($it['cancelled_qty'] ?? 0);
+                    $effectiveQty = (int) ($it['effective_qty'] ?? max(0, $it['quantity'] - $cancelledQty));
+                    $hasCancel    = $cancelledQty > 0;
+                ?>
                 <tr>
                     <td>
                         <span class="pod-code"><?= esc($it['code']) ?></span>
                         <span class="pod-name ms-1"><?= esc($it['name']) ?></span>
+                        <?php if ($hasCancel): ?>
+                        <div class="pod-item-cancel">
+                            <i class="bi bi-x-circle me-1"></i>Dibatalkan
+                            <strong><?= number_format($cancelledQty, 0, ',', '.') ?> <?= esc($it['unit']) ?></strong>
+                            &mdash; <?= esc($it['cancel_reason'] ?? '-') ?>
+                            <?php if (!empty($it['cancelled_by_name'])): ?>
+                            <span class="text-muted">(oleh <?= esc($it['cancelled_by_name']) ?>)</span>
+                            <?php endif; ?>
+                        </div>
+                        <?php endif; ?>
                     </td>
                     <td class="text-muted"><?= esc($it['unit']) ?></td>
-                    <td class="text-end"><span class="pod-qty"><?= number_format($it['quantity'], 0, ',', '.') ?></span>
+                    <td class="text-end">
+                        <?php if ($hasCancel): ?>
+                        <span class="text-muted text-decoration-line-through small me-1">
+                            <?= number_format($it['quantity'], 0, ',', '.') ?>
+                        </span>
+                        <span class="pod-qty"><?= number_format($effectiveQty, 0, ',', '.') ?></span>
+                        <?php else: ?>
+                        <span class="pod-qty"><?= number_format($it['quantity'], 0, ',', '.') ?></span>
+                        <?php endif; ?>
                     </td>
                     <td class="text-end"><span
                             class="pod-qty is-received"><?= number_format($it['received'], 0, ',', '.') ?></span></td>
@@ -452,6 +493,23 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
                     </td>
                     <td class="text-end"><span class="pod-subtotal"><?= esc(format_rupiah($it['subtotal'])) ?></span>
                     </td>
+                    <?php if ($canCancelItem): ?>
+                    <td class="text-end">
+                        <?php if ($it['remaining'] > 0): ?>
+                        <button type="button" class="btn btn-sm btn-outline-danger js-cancel-item-btn"
+                            title="Batalkan Sisa Item" aria-label="Batalkan sisa <?= esc($it['name'], 'attr') ?>"
+                            data-bs-toggle="modal" data-bs-target="#cancelItemModal"
+                            data-item-id="<?= (int) $it['id'] ?>"
+                            data-item-name="<?= esc($it['code'] . ' - ' . $it['name'], 'attr') ?>"
+                            data-item-unit="<?= esc($it['unit'], 'attr') ?>"
+                            data-item-max="<?= (int) $it['remaining'] ?>">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                        <?php else: ?>
+                        <span class="text-muted small">-</span>
+                        <?php endif; ?>
+                    </td>
+                    <?php endif; ?>
                 </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -502,7 +560,7 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
 </div>
 <?php endif; ?>
 
-<?php if ($canApprove && $isDraft): ?>
+<?php if (($canApprove ?? false) && $isDraft): ?>
 <!-- Modal Setujui -->
 <div class="modal fade" id="approveModal" tabindex="-1" aria-labelledby="approveTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" style="max-width: 440px;">
@@ -564,6 +622,94 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
         </form>
     </div>
 </div>
+<?php endif; ?>
+
+<?php if ($canCancelItem): ?>
+<!-- Modal Batalkan Sisa Item (Short-Close) -->
+<div class="modal fade" id="cancelItemModal" tabindex="-1" aria-labelledby="cancelItemTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
+        <form method="post" id="cancelItemForm" action="" class="modal-content border-0" style="border-radius: 20px;">
+            <?= csrf_field() ?>
+            <div class="modal-body p-4 pb-3">
+                <div class="pod-del-ico"><i class="bi bi-x-octagon"></i></div>
+                <h5 class="fw-bold text-center mb-1" id="cancelItemTitle">Batalkan Sisa Item?</h5>
+                <p class="text-center text-muted small mb-3" id="cancelItemSubtitle"></p>
+
+                <div class="mb-3">
+                    <label for="item_cancel_qty" class="form-label fw-semibold small">
+                        Jumlah Dibatalkan <span class="text-danger">*</span>
+                    </label>
+                    <div class="input-group">
+                        <input type="number" id="item_cancel_qty" name="cancel_qty" min="1" step="1" required
+                            class="form-control<?= isset($errors['cancel_qty']) ? ' is-invalid' : '' ?>">
+                        <span class="input-group-text" id="cancelItemUnit">-</span>
+                    </div>
+                    <div class="form-text" id="cancelItemHelp"></div>
+                    <?php if (isset($errors['cancel_qty'])): ?>
+                    <div class="invalid-feedback d-block"><?= esc($errors['cancel_qty']) ?></div>
+                    <?php endif; ?>
+                </div>
+
+                <div>
+                    <label for="item_cancel_reason" class="form-label fw-semibold small">
+                        Alasan pembatalan <span class="text-danger">*</span>
+                    </label>
+                    <textarea id="item_cancel_reason" name="cancel_reason" rows="3" maxlength="500" required
+                        class="form-control<?= isset($errors['cancel_reason']) ? ' is-invalid' : '' ?>"
+                        placeholder="Masukkan alasan pembatalan item..."><?= esc(old('cancel_reason') ?? '') ?></textarea>
+                    <?php if (isset($errors['cancel_reason'])): ?>
+                    <div class="invalid-feedback d-block"><?= esc($errors['cancel_reason']) ?></div>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0 px-4 pb-4 gap-2">
+                <button type="button" class="btn btn-outline-secondary flex-fill m-0"
+                    data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-danger flex-fill m-0">Ya, Batalkan Item</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var baseUrl = <?= json_encode(site_url('purchase-orders/' . $po['id'] . '/items/')) ?>;
+    var form = document.getElementById('cancelItemForm');
+    var sub = document.getElementById('cancelItemSubtitle');
+    var qtyIn = document.getElementById('item_cancel_qty');
+    var unitEl = document.getElementById('cancelItemUnit');
+    var helpEl = document.getElementById('cancelItemHelp');
+
+    function populateCancelItemModal(btn) {
+        var id = btn.dataset.itemId;
+        var max = btn.dataset.itemMax;
+        var unit = btn.dataset.itemUnit;
+
+        form.action = baseUrl + id + '/cancel';
+        sub.textContent = btn.dataset.itemName;
+        qtyIn.max = max;
+        qtyIn.value = max;
+        unitEl.textContent = unit;
+        helpEl.textContent = 'Maksimal dapat dibatalkan: ' + max + ' ' + unit;
+    }
+
+    document.querySelectorAll('.js-cancel-item-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            populateCancelItemModal(btn);
+        });
+    });
+
+    // Buka kembali modal secara otomatis jika validasi server gagal pada item tertentu
+    var failedItemId = <?= json_encode(session('cancel_item_id')) ?>;
+    if (failedItemId && window.bootstrap) {
+        var targetBtn = document.querySelector('.js-cancel-item-btn[data-item-id="' + failedItemId + '"]');
+        if (targetBtn) {
+            populateCancelItemModal(targetBtn);
+            new bootstrap.Modal(document.getElementById('cancelItemModal')).show();
+        }
+    }
+});
+</script>
 <?php endif; ?>
 
 <?= $this->endSection() ?>

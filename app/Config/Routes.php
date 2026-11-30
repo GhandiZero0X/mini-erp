@@ -118,6 +118,11 @@ $routes->post(
     'PurchaseOrders::cancel/$1',
     ['filter' => 'auth:po_cancel,W']
 );
+$routes->post(
+    'purchase-orders/(:num)/items/(:num)/cancel',
+    'PurchaseOrders::cancelItem/$1/$2',
+    ['filter' => 'auth:po_approve,W']
+);
 
 // UC-09 Goods Receipt: hanya Staf Gudang (fitur 'goods_receipt'). Angka pada new/(:num) = id PO yang diterima.
 $routes->group('goods-receipts', ['filter' => 'auth:goods_receipt'], static function ($routes) {
@@ -138,8 +143,8 @@ $routes->group('sales-orders', ['filter' => 'auth:sales_order'], static function
 $routes->group('sales-orders', ['filter' => 'auth:sales_order,W'], static function ($routes) {
     $routes->get('new', 'SalesOrders::new');
     $routes->post('', 'SalesOrders::create');
-    $routes->get('(:num)/edit', 'SalesOrders::edit/$1');   // <-- TAMBAHKAN
-    $routes->post('(:num)/edit', 'SalesOrders::update/$1'); // <-- TAMBAHKAN
+    $routes->get('(:num)/edit', 'SalesOrders::edit/$1');
+    $routes->post('(:num)/edit', 'SalesOrders::update/$1');
     $routes->post('(:num)/cancel', 'SalesOrders::cancel/$1');
 });
 

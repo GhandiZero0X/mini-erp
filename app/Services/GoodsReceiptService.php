@@ -53,7 +53,7 @@ class GoodsReceiptService
         return $gr;
     }
 
-    /** PO beserta item, kuantitas diterima, sisa, dan penanda 'receivable' untuk form GR (UI-10). */
+    /** PO beserta item, kuantitas diterima, sisa efektif, dan penanda 'receivable' untuk form GR (UI-10). */
     public function formData(int $poId): ?array
     {
         return $this->orders->find($poId);
@@ -192,7 +192,7 @@ class GoodsReceiptService
         foreach ($poItems as $it) {
             $raw = $in['quantities'][$it['id']] ?? '';
 
-            // VR-11: wajib, bilangan bulat >= 0, dan <= sisa
+            // VR-11: wajib, bilangan bulat >= 0, dan <= sisa efektif
             $ok = (bool) preg_match('/^(0|[1-9]\d{0,9})$/', $raw) && (int) $raw <= $it['remaining'];
             if (! $ok) {
                 $errors[$it['id']] = self::qtyMessage($msg, (int) $it['remaining']);

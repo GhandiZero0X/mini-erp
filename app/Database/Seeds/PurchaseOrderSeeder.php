@@ -9,7 +9,7 @@ class PurchaseOrderSeeder extends Seeder
 {
     public function run()
     {
-        // Item: [kode produk, qty, harga satuan]
+        // Item: [kode produk, qty, harga satuan, opsi pembatalan item (opsional)]
         $orders = [
             [
                 'number' => 'PO-202611-0001', 'date' => '2026-11-02', 'supplier' => 'PT Synnex Metrodata Indonesia',
@@ -43,8 +43,14 @@ class PurchaseOrderSeeder extends Seeder
             $this->db->transStart();
 
             $total = 0;
-            foreach ($o['items'] as [, $qty, $price]) {
-                $total += $qty * $price;
+            foreach ($o['items'] as $itemRow) {
+                $qty          = $itemRow[1];
+                $price        = $itemRow[2];
+                $cancelMeta   = $itemRow[3] ?? [];
+                $cancelledQty = (int) ($cancelMeta['cancelled_qty'] ?? 0);
+                $effectiveQty = max(0, $qty - $cancelledQty);
+
+                $total += $effectiveQty * $price;
             }
 
             $this->db->table('purchase_orders')->insert([
@@ -63,13 +69,24 @@ class PurchaseOrderSeeder extends Seeder
             ]);
             $poId = $this->db->insertID();
 
-            foreach ($o['items'] as [$code, $qty, $price]) {
+            foreach ($o['items'] as $itemRow) {
+                $code         = $itemRow[0];
+                $qty          = $itemRow[1];
+                $price        = $itemRow[2];
+                $cancelMeta   = $itemRow[3] ?? [];
+                $cancelledQty = (int) ($cancelMeta['cancelled_qty'] ?? 0);
+                $effectiveQty = max(0, $qty - $cancelledQty);
+
                 $this->db->table('purchase_order_items')->insert([
                     'purchase_order_id' => $poId,
                     'product_id'        => $this->productId($code),
                     'quantity'          => $qty,
+                    'cancelled_qty'     => $cancelledQty,
                     'unit_price'        => $price,
-                    'subtotal'          => $qty * $price,
+                    'subtotal'          => $effectiveQty * $price,
+                    'cancel_reason'     => $cancelledQty > 0 ? ($cancelMeta['cancel_reason'] ?? null) : null,
+                    'cancelled_by'      => $cancelledQty > 0 ? $this->userId($cancelMeta['cancelled_by']) : null,
+                    'cancelled_at'      => $cancelledQty > 0 ? ($cancelMeta['cancelled_at'] ?? $o['date'] . ' 15:00:00+07') : null,
                 ]);
             }
 

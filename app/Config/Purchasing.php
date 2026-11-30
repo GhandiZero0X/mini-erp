@@ -49,14 +49,20 @@ class Purchasing extends BaseConfig
         'gr_created'         => 'Goods Receipt berhasil disimpan. Stok produk telah bertambah.',
 
         // Membatal PO/GR (UC-10, UC-11)
-        'cancel_reason_required'     => 'Alasan pembatalan wajib diisi.',
-        'cancel_reason_max'          => 'Alasan pembatalan maksimal 500 karakter.',
-        'po_cancelled'               => 'Purchase Order berhasil dibatalkan.',
-        'po_cancel_not_allowed'      => 'PO hanya dapat dibatalkan bila berstatus Draft atau Approved tanpa penerimaan barang aktif.',
-        'po_cancel_has_gr'           => 'PO tidak dapat dibatalkan karena masih memiliki Goods Receipt aktif. Batalkan GR terlebih dahulu.',
-        'gr_cancelled'               => 'Goods Receipt berhasil dibatalkan dan stok dikembalikan.',
-        'gr_cancel_not_allowed'      => 'Hanya GR berstatus Aktif yang dapat dibatalkan.',
+        'cancel_reason_required'       => 'Alasan pembatalan wajib diisi.',
+        'cancel_reason_max'            => 'Alasan pembatalan maksimal 500 karakter.',
+        'po_cancelled'                 => 'Purchase Order berhasil dibatalkan.',
+        'po_cancel_not_allowed'        => 'PO hanya dapat dibatalkan bila berstatus Draft atau Approved tanpa penerimaan barang aktif.',
+        'po_cancel_has_gr'             => 'PO tidak dapat dibatalkan karena masih memiliki Goods Receipt aktif. Batalkan GR terlebih dahulu.',
+        'gr_cancelled'                 => 'Goods Receipt berhasil dibatalkan dan stok dikembalikan.',
+        'gr_cancel_not_allowed'        => 'Hanya GR berstatus Aktif yang dapat dibatalkan.',
         'gr_cancel_insufficient_stock' => 'Stok tidak mencukupi untuk membatalkan GR. Stok :produk saat ini :stok, dibutuhkan :butuh.',
+
+        // Tutup sebagian item PO (short-close)
+        'item_cancelled'               => 'Sisa kuantitas item berhasil dibatalkan.',
+        'item_not_found'               => 'Item Purchase Order tidak ditemukan.',
+        'item_cancel_not_allowed'      => 'Pembatalan item hanya dapat dilakukan pada PO berstatus Approved.',
+        'item_cancel_qty_invalid'      => 'Jumlah yang dibatalkan harus antara 1 hingga %d.',
 
         // Umum
         'not_found'          => 'Data tidak ditemukan.',

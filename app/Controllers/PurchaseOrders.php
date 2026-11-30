@@ -15,8 +15,8 @@ class PurchaseOrders extends BaseController
 
     public function index()
     {
-        $search = trim((string) $this->request->getGet('q'));
-        $status = trim((string) $this->request->getGet('status'));
+        $search         = trim((string) $this->request->getGet('q'));
+        $status         = trim((string) $this->request->getGet('status'));
         $receivableOnly = auth_can('goods_receipt', 'W') && ! auth_can('purchase_order', 'W');
         $data           = $this->service()->listPage($search, $status, $receivableOnly);
 
@@ -90,7 +90,7 @@ class PurchaseOrders extends BaseController
         return redirect()->to('/purchase-orders/' . $result['id'])->with('success', $result['message']);
     }
 
-        /** GET /purchase-orders/{id}/edit */
+    /** GET /purchase-orders/{id}/edit */
     public function edit(int $id)
     {
         $po = $this->service()->find($id);
@@ -108,7 +108,7 @@ class PurchaseOrders extends BaseController
         $old = [
             'supplier_id' => $po['supplier_id'],
             'po_date'     => $po['po_date'],
-            'items'       => array_map(static fn($it) => [
+            'items'       => array_map(static fn ($it) => [
                 'product_id' => $it['product_id'],
                 'quantity'   => $it['quantity'],
                 'unit_price' => $it['unit_price'],
@@ -157,6 +157,7 @@ class PurchaseOrders extends BaseController
             'canWrite'   => auth_can('purchase_order', 'W'),
             'canApprove' => auth_can('po_approve', 'W'),
             'canReceive' => auth_can('goods_receipt', 'W'),
+            'errors'     => session()->getFlashdata('errors') ?? [],
         ]);
     }
 
@@ -183,6 +184,31 @@ class PurchaseOrders extends BaseController
         $redirect = redirect()->to('/purchase-orders/' . $id);
         if (! $result['ok'] && $result['errors'] !== []) {
             $redirect = $redirect->with('errors', $result['errors']);
+        }
+
+        return $redirect->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    /** POST /purchase-orders/{id}/items/{itemId}/cancel */
+    public function cancelItem(int $id, int $itemId)
+    {
+        if (! auth_can('po_approve', 'W')) {
+            return redirect()->to('/purchase-orders/' . $id)
+                ->with('error', 'Anda tidak memiliki hak akses untuk membatalkan item PO.');
+        }
+
+        $input  = $this->request->getPost(['cancel_qty', 'cancel_reason']);
+        $result = $this->service()->cancelItem($id, $itemId, $input, auth_user()['id']);
+
+        if ($result['code'] === 'not_found') {
+            return $this->notFound();
+        }
+
+        $redirect = redirect()->to('/purchase-orders/' . $id);
+        if (! $result['ok'] && $result['errors'] !== []) {
+            $redirect = $redirect
+                ->with('errors', $result['errors'])
+                ->with('cancel_item_id', $itemId);
         }
 
         return $redirect->with($result['ok'] ? 'success' : 'error', $result['message']);

@@ -28,8 +28,12 @@ class PurchaseOrderService
         $this->msg      = array_merge(
             [
                 // Fallback bila belum ditambahkan ke Config\Purchasing::$messages
-                'stock_at_max'      => 'Stok produk sudah mencapai batas maksimal, tidak dapat dipesan.',
-                'stock_exceeds_max' => 'Jumlah melebihi kapasitas. Sisa yang dapat dipesan: %d (maks %d, sudah ada %d).',
+                'stock_at_max'            => 'Stok produk sudah mencapai batas maksimal, tidak dapat dipesan.',
+                'stock_exceeds_max'       => 'Jumlah melebihi kapasitas. Sisa yang dapat dipesan: %d (maks %d, sudah ada %d).',
+                'item_cancelled'          => 'Sisa kuantitas item berhasil dibatalkan.',
+                'item_not_found'          => 'Item Purchase Order tidak ditemukan.',
+                'item_cancel_not_allowed' => 'Pembatalan item hanya dapat dilakukan pada PO berstatus Approved.',
+                'item_cancel_qty_invalid' => 'Jumlah yang dibatalkan harus antara 1 hingga %d.',
             ],
             ($cfg ?? config('Purchasing'))->messages
         );
@@ -63,8 +67,9 @@ class PurchaseOrderService
         $items     = $this->orders->itemsOf($id);
         $remaining = 0;
         foreach ($items as &$it) {
-            $it['remaining'] = max(0, $it['quantity'] - $it['received']);
-            $remaining      += $it['remaining'];
+            $it['effective_qty'] = max(0, $it['quantity'] - $it['cancelled_qty']);
+            $it['remaining']     = max(0, $it['effective_qty'] - $it['received']);
+            $remaining          += $it['remaining'];
         }
         unset($it);
 
@@ -89,7 +94,7 @@ class PurchaseOrderService
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
         $errors = $this->checkReferences($in, $errors);
-        $errors = $this->checkStockLimits($in, $errors);           // ← BARU
+        $errors = $this->checkStockLimits($in, $errors);
 
         if ($errors !== []) {
             return $this->invalid($errors);
@@ -191,6 +196,45 @@ class PurchaseOrderService
             'has_active_gr'   => $this->failure('po_cancel_has_gr', 'not_cancellable'),
             'not_cancellable' => $this->failure('po_cancel_not_allowed', 'not_cancellable'),
             default           => $this->failure('save_failed'),
+        };
+    }
+
+    /** Tutup sebagian / batalkan sisa kuantitas item pada PO Approved (short-close). */
+    public function cancelItem(int $poId, int $itemId, array $input, int $userId): array
+    {
+        $qtyRaw = trim((string) ($input['cancel_qty'] ?? ''));
+        $reason = trim((string) ($input['cancel_reason'] ?? ''));
+
+        $errors = [];
+        if (! self::isValidQuantity($qtyRaw)) {
+            $errors['cancel_qty'] = $this->msg['qty_invalid'];
+        }
+        if ($reason === '') {
+            $errors['cancel_reason'] = $this->msg['cancel_reason_required'];
+        } elseif (mb_strlen($reason) > 500) {
+            $errors['cancel_reason'] = $this->msg['cancel_reason_max'];
+        }
+
+        if ($errors !== []) {
+            return $this->invalid($errors);
+        }
+
+        try {
+            $res = $this->orders->cancelItem($poId, $itemId, (int) $qtyRaw, $userId, $reason);
+        } catch (DatabaseException $e) {
+            log_message('error', 'Gagal membatalkan item PO: ' . $e->getMessage());
+            return $this->failure('save_failed');
+        }
+
+        return match ($res['status']) {
+            'ok'             => $this->success('item_cancelled'),
+            'not_found'      => $this->failure('not_found', 'not_found'),
+            'item_not_found' => $this->failure('item_not_found', 'not_found'),
+            'not_approved'   => $this->failure('item_cancel_not_allowed', 'not_approved'),
+            'invalid_qty'    => $this->invalid([
+                'cancel_qty' => sprintf($this->msg['item_cancel_qty_invalid'], $res['max'] ?? 0),
+            ]),
+            default          => $this->failure('save_failed'),
         };
     }
 
