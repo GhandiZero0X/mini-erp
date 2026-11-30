@@ -3,12 +3,18 @@
 namespace App\Services;
 
 use App\Libraries\InputGuard;
+use App\Libraries\MasterLogger;
 use App\Models\CustomerModel;
+use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
+use Config\Database;
 use Config\Master as MasterConfig;
 
 /**
  * Logika bisnis UC-06 Mengelola Customer (VR-22, VR-23, VR-24, VR-15).
+ *
+ * Setiap perubahan data (tambah/ubah/hapus) dicatat ke master_logs (entity_type 'customer')
+ * dalam transaksi yang sama dengan perubahan datanya: kalau salah satu gagal, keduanya dibatalkan.
  *
  * Setiap method mengembalikan:
  *   ['ok' => bool, 'code' => 'ok'|'invalid'|'not_found'|'in_use'|'failed',
@@ -32,12 +38,26 @@ class CustomerService
         'save_failed'             => 'Data gagal disimpan. Silakan coba lagi.',  // A8
     ];
 
+    /** entity_type di master_logs. */
+    private const LOG_TYPE = 'customer';
+
+    /** Kolom yang disimpan ke old_values/new_values (sama dengan CustomerSeeder). */
+    private const LOG_FIELDS = ['name', 'address', 'phone', 'email'];
+
     private CustomerModel $customers;
+    private MasterLogger $logger;
+    private BaseConnection $db;
     private array $msg;
 
-    public function __construct(?CustomerModel $customers = null, ?MasterConfig $cfg = null)
-    {
+    public function __construct(
+        ?CustomerModel $customers = null,
+        ?MasterConfig $cfg = null,
+        ?MasterLogger $logger = null,
+        ?BaseConnection $db = null
+    ) {
         $this->customers = $customers ?? new CustomerModel();
+        $this->db        = $db ?? Database::connect();   // koneksi yang sama dengan model & MasterLogger
+        $this->logger    = $logger ?? new MasterLogger($this->db);
         $this->msg       = array_merge(self::DEFAULTS, ($cfg ?? config('Master'))->messages ?? []);
     }
 
@@ -66,8 +86,12 @@ class CustomerService
         return $this->customers->findById($id);
     }
 
-    /** Tambah customer (UC-06 langkah 3-6). */
-    public function create(array $input): array
+    /**
+     * Tambah customer (UC-06 langkah 3-6) + log 'create'.
+     *
+     * @param int $userId id user yang login (users.id), dicatat sebagai changed_by
+     */
+    public function create(array $input, int $userId): array
     {
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
@@ -75,21 +99,48 @@ class CustomerService
             return $this->invalid($errors);
         }
 
+        $this->db->transBegin();
         try {
-            $saved = $this->customers->insertCustomer($in);
+            $id = $this->customers->insertCustomer($in);
+
+            if ($id > 0) {
+                // Sumber kebenaran = baris yang tersimpan di database
+                $new = MasterLogger::snapshotForCreate($in, $this->customers->findById($id), self::LOG_FIELDS);
+
+                $this->logger->log(
+                    self::LOG_TYPE,
+                    $id,
+                    MasterLogger::label($new, 'name'),
+                    MasterLogger::CREATE,
+                    null,
+                    $new,
+                    $userId
+                );
+
+                $this->db->transCommit();
+
+                return $this->success('customer_created');
+            }
+
+            $this->db->transRollback();
         } catch (DatabaseException $e) {
+            $this->db->transRollback();
             log_message('error', 'Gagal menyimpan customer: ' . $e->getMessage());
 
             return $this->failure('save_failed');                                // A8
         }
 
-        return $saved ? $this->success('customer_created') : $this->failure('save_failed');
+        return $this->failure('save_failed');
     }
 
-    /** Ubah customer (UC-06 langkah 7-8). */
-    public function update(int $id, array $input): array
+    /**
+     * Ubah customer (UC-06 langkah 7-8) + log 'update'.
+     * Log hanya berisi kolom yang berubah; bila tidak ada yang berubah, tidak ada yang ditulis.
+     */
+    public function update(int $id, array $input, int $userId): array
     {
-        if ($this->customers->findById($id) === null) {
+        $current = $this->customers->findById($id);
+        if ($current === null) {
             return $this->failure('not_found', 'not_found');                     // A6
         }
 
@@ -99,23 +150,61 @@ class CustomerService
             return $this->invalid($errors);
         }
 
+        [$old, $new] = MasterLogger::diff(MasterLogger::snapshot($current, self::LOG_FIELDS) ?? [], $in);
+        if ($new === []) {
+            return $this->success('customer_updated');                           // tidak ada perubahan
+        }
+
+        $this->db->transBegin();
         try {
             $affected = $this->customers->updateCustomer($id, $in);
+
+            if ($affected > 0) {
+                $this->logger->log(
+                    self::LOG_TYPE,
+                    $id,
+                    MasterLogger::label($in, 'name'),                            // label = kondisi setelah diubah
+                    MasterLogger::UPDATE,
+                    $old,
+                    $new,
+                    $userId
+                );
+
+                $this->db->transCommit();
+
+                return $this->success('customer_updated');
+            }
+
+            $this->db->transRollback();
         } catch (DatabaseException $e) {
+            $this->db->transRollback();
             log_message('error', 'Gagal mengubah customer: ' . $e->getMessage());
 
             return $this->failure('save_failed');
         }
 
         // 0 baris terubah: customer dihapus Admin lain di sela proses
-        return $affected > 0 ? $this->success('customer_updated') : $this->failure('not_found', 'not_found');
+        return $this->failure('not_found', 'not_found');
     }
 
-    /** Hapus customer (UC-06 langkah 9-10). Ditolak bila sudah dipakai SO (VR-15, BR-09). */
-    public function delete(int $id): array
+    /**
+     * Hapus customer (UC-06 langkah 9-10) + log 'delete'. Ditolak bila sudah dipakai SO (VR-15, BR-09).
+     * Transaksi dikelola CustomerModel::deleteIfUnused; log ditulis lewat callback di dalam transaksi itu.
+     */
+    public function delete(int $id, int $userId): array
     {
         try {
-            $status = $this->customers->deleteIfUnused($id);
+            $status = $this->customers->deleteIfUnused($id, function (array $row) use ($userId): void {
+                $this->logger->log(
+                    self::LOG_TYPE,
+                    (int) $row['id'],
+                    MasterLogger::label($row, 'name'),                           // snapshot sebelum dihapus
+                    MasterLogger::DELETE,
+                    MasterLogger::snapshot($row, self::LOG_FIELDS),
+                    null,
+                    $userId
+                );
+            });
         } catch (DatabaseException $e) {
             // Foreign key RESTRICT adalah pengaman terakhir.
             log_message('warning', 'Hapus customer ditolak database: ' . $e->getMessage());

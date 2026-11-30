@@ -65,15 +65,20 @@ class CustomerModel extends Model
         return ! empty($row);
     }
 
-    /** @param array{name:string,address:?string,phone:?string,email:?string} $d */
-    public function insertCustomer(array $d): bool
+    /**
+     * @param array{name:string,address:?string,phone:?string,email:?string} $d
+     * @return int id customer baru (0 = insert gagal); dipakai Service untuk mencatat master_logs
+     */
+    public function insertCustomer(array $d): int
     {
-        return (bool) $this->db->table('customers')->insert([
+        $ok = $this->db->table('customers')->insert([
             'name'    => $d['name'],
             'address' => $d['address'],
             'phone'   => $d['phone'],
             'email'   => $d['email'],
         ]);
+
+        return $ok ? (int) $this->db->insertID() : 0;
     }
 
     /** @return int jumlah baris terubah (0 = customer sudah tidak ada) */
@@ -94,14 +99,23 @@ class CustomerModel extends Model
     /**
      * Hapus customer bila belum dipakai SO. Baris dikunci selama pengecekan (FOR UPDATE).
      *
+     * $onDeleted dipanggil SETELAH DELETE dan SEBELUM commit, di dalam transaksi yang sama,
+     * dengan baris customer yang baru dihapus (dipakai Service untuk menulis master_logs).
+     * Jika callback melempar error, penghapusan ikut di-rollback.
+     * Transaksi sengaja hanya dikelola di sini (CI4 tidak me-rollback transaksi bersarang yang dibuat manual).
+     *
+     * @param ?callable(array):void $onDeleted
      * @return string 'ok' | 'not_found' | 'in_use'
      */
-    public function deleteIfUnused(int $id): string
+    public function deleteIfUnused(int $id, ?callable $onDeleted = null): string
     {
         $this->db->transBegin();
 
         try {
-            $row = $this->db->query('SELECT id FROM customers WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            $row = $this->db->query(
+                'SELECT id, name, address, phone, email FROM customers WHERE id = ? FOR UPDATE',
+                [$id]
+            )->getRowArray();
             if (! $row) {
                 $this->db->transRollback();
 
@@ -115,6 +129,11 @@ class CustomerModel extends Model
             }
 
             $this->db->query('DELETE FROM customers WHERE id = ?', [$id]);
+
+            if ($onDeleted !== null) {
+                $onDeleted($row);
+            }
+
             $this->db->transCommit();
 
             return 'ok';

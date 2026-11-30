@@ -20,6 +20,15 @@ class Suppliers extends BaseController
         return $this->service ??= new SupplierService();
     }
 
+    /**
+     * ID user yang sedang login, dicatat sebagai pelaku di master_logs.
+     * CATATAN: sesuaikan kunci session ('user_id') dengan yang dipakai filter/helper auth di proyekmu.
+     */
+    private function currentUserId(): int
+    {
+        return (int) session()->get('user_id');
+    }
+
     /** GET /suppliers */
     public function index()
     {
@@ -31,7 +40,6 @@ class Suppliers extends BaseController
         if ($data['rows'] === [] && $page > 1) {
             $last = max(1, $data['pager']->getPageCount());
 
-            // Pertahankan kata kunci pencarian saat mundur ke halaman terakhir
             $query = $data['search'] !== '' ? ['q' => $data['search']] : [];
             if ($last > 1) {
                 $query['page'] = $last;
@@ -65,7 +73,7 @@ class Suppliers extends BaseController
     public function create()
     {
         $input  = $this->request->getPost(self::FIELDS);
-        $result = $this->service()->create($input);
+        $result = $this->service()->create($input, $this->currentUserId());
 
         if (! $result['ok']) {
             return $this->backToForm('/suppliers/new', $result, $input);
@@ -95,7 +103,7 @@ class Suppliers extends BaseController
     public function update(int $id)
     {
         $input  = $this->request->getPost(self::FIELDS);
-        $result = $this->service()->update($id, $input);
+        $result = $this->service()->update($id, $input, $this->currentUserId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();
@@ -110,7 +118,7 @@ class Suppliers extends BaseController
     /** POST /suppliers/{id}/delete (HTML form hanya mengenal GET/POST) */
     public function delete(int $id)
     {
-        $result = $this->service()->delete($id);
+        $result = $this->service()->delete($id, $this->currentUserId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();

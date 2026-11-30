@@ -2,6 +2,7 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Database\Seeder;
 use RuntimeException;
 
@@ -42,11 +43,9 @@ class ProductSeeder extends Seeder
             $categoryMap[$c['name']] = ['id' => (int) $c['id'], 'code' => $c['code']];
         }
 
-        $admin = $this->db->table('users')->where('username', 'admin')->get()->getRowArray();
-        if (! $admin) {
-            throw new RuntimeException("User 'admin' tidak ada. Jalankan UserSeeder dulu.");
-        }
-        $adminId = (int) $admin['id'];
+        // Pelaku log seeder = user 'admin' (error jelas jika UserSeeder belum dijalankan)
+        $logger  = new MasterLogger($this->db);
+        $adminId = $logger->seederUserId();
 
         $now = date('Y-m-d H:i:s');
 
@@ -88,6 +87,27 @@ class ProductSeeder extends Seeder
             )->getRowArray();
 
             $productId = (int) $row['id'];
+
+            // Catat ke master_logs (dalam transaksi yang sama dengan insert produk)
+            $logger->log(
+                'product',
+                $productId,
+                "{$code} - {$name}",
+                MasterLogger::CREATE,
+                null,
+                [
+                    'code'           => $code,
+                    'name'           => $name,
+                    'unit_id'        => $unitMap[$unitCode],
+                    'purchase_price' => $buy,
+                    'selling_price'  => $sell,
+                    'category_id'    => $categoryMap[$categoryName]['id'],
+                    'min_stock'      => $min,
+                    'max_stock'      => $max,
+                ],
+                $adminId,
+                'seeder'
+            );
 
             // Saldo SELALU dibuat dari 0, lalu dinaikkan lewat stock_movements,
             // supaya saldo (menu Inventory) == total movement (Laporan Stok).

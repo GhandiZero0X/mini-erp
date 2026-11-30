@@ -2,12 +2,16 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Database\Seeder;
 
 class CustomerSeeder extends Seeder
 {
     public function run()
     {
+        $logger  = new MasterLogger($this->db);
+        $adminId = $logger->seederUserId();
+
         // [nama, alamat, telepon, email]
         $rows = [
             ['Toko Komputer Maju Jaya', 'Jl. Tunjungan No. 20, Surabaya', '031-5552001', 'majujaya@contoh.co.id'],
@@ -18,9 +22,17 @@ class CustomerSeeder extends Seeder
         ];
 
         foreach ($rows as [$name, $address, $phone, $email]) {
-            if ($this->db->table('customers')->where('name', $name)->countAllResults() === 0) {
-                $this->db->table('customers')->insert(compact('name', 'address', 'phone', 'email'));
+            if ($this->db->table('customers')->where('name', $name)->countAllResults() > 0) {
+                continue;
             }
+
+            $data = compact('name', 'address', 'phone', 'email');
+
+            $this->db->transStart();
+            $this->db->table('customers')->insert($data);
+            $id = (int) $this->db->insertID();
+            $logger->log('customer', $id, $name, MasterLogger::CREATE, null, $data, $adminId, 'seeder');
+            $this->db->transComplete();
         }
     }
 }

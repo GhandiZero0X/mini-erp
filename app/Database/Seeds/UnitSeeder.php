@@ -2,13 +2,15 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Database\Seeder;
 
 class UnitSeeder extends Seeder
 {
     public function run()
     {
-        $now = date('Y-m-d H:i:s');
+        $logger  = new MasterLogger($this->db);
+        $adminId = $logger->seederUserId();
 
         $units = [
             ['code' => 'PCS', 'name' => 'Pieces'],
@@ -19,15 +21,17 @@ class UnitSeeder extends Seeder
         ];
 
         foreach ($units as $u) {
-            $exists = $this->db->table('units')
-                ->where('code', $u['code'])
-                ->countAllResults();
-
-            if ($exists === 0) {
-                $u['created_at'] = $now;
-                $u['updated_at'] = $now;
-                $this->db->table('units')->insert($u);
+            // Idempotent: aman dijalankan berulang kali
+            if ($this->db->table('units')->where('code', $u['code'])->countAllResults() > 0) {
+                continue;
             }
+
+            // Data + log dalam satu transaksi: masuk bersama atau gagal bersama
+            $this->db->transStart();
+            $this->db->table('units')->insert($u);
+            $id = (int) $this->db->insertID();
+            $logger->log('unit', $id, $u['code'], MasterLogger::CREATE, null, $u, $adminId, 'seeder');
+            $this->db->transComplete();
         }
     }
 }

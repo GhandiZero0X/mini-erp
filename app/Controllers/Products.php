@@ -24,6 +24,12 @@ class Products extends BaseController
         return $this->service ??= new ProductService();
     }
 
+    /** ID user yang sedang login, dicatat sebagai pelaku di master_logs. */
+    private function currentUserId(): int
+    {
+        return (int) auth_user()['id'];
+    }
+
     /** GET /products?q=...&page=... */
     public function index()
     {
@@ -68,7 +74,7 @@ class Products extends BaseController
     public function create()
     {
         $input  = $this->request->getPost(self::FIELDS);
-        $result = $this->service()->create($input);
+        $result = $this->service()->create($input, $this->currentUserId());
 
         if (! $result['ok']) {
             return $this->backToForm('/products/new', $result, $input);
@@ -100,7 +106,7 @@ class Products extends BaseController
     public function update(int $id)
     {
         $input  = $this->request->getPost(self::FIELDS);
-        $result = $this->service()->update($id, $input);
+        $result = $this->service()->update($id, $input, $this->currentUserId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();
@@ -117,7 +123,7 @@ class Products extends BaseController
     /** POST /products/{id}/delete */
     public function delete(int $id)
     {
-        $result = $this->service()->delete($id);
+        $result = $this->service()->delete($id, $this->currentUserId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();

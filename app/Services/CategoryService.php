@@ -3,13 +3,19 @@
 namespace App\Services;
 
 use App\Libraries\InputGuard;
+use App\Libraries\MasterLogger;
 use App\Models\CategoryModel;
+use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\Database\Exceptions\DatabaseException;
+use Config\Database;
 use Config\Master as MasterConfig;
 
 /**
  * Logika bisnis UC-03 Mengelola Kategori (VR-15, VR-19, VR-20).
  * Kategori punya kode (awalan kode produk otomatis), nama, dan deskripsi; ketiganya unik.
+ *
+ * Setiap perubahan data (tambah/ubah/hapus) dicatat ke master_logs (entity_type 'category')
+ * dalam transaksi yang sama dengan perubahan datanya: kalau salah satu gagal, keduanya dibatalkan.
  *
  * Setiap method mengembalikan:
  *   ['ok' => bool, 'code' => 'ok'|'invalid'|'not_found'|'in_use'|'failed',
@@ -19,6 +25,12 @@ use Config\Master as MasterConfig;
  */
 class CategoryService
 {
+    /** entity_type di master_logs. */
+    private const LOG_TYPE = 'category';
+
+    /** Kolom yang disimpan ke old_values/new_values (sama dengan CategorySeeder). */
+    private const LOG_FIELDS = ['code', 'name', 'description'];
+
     public const DEFAULTS = [
         'category_code_required'        => 'Kode kategori wajib diisi.',
         'category_code_taken'           => 'Kode kategori sudah digunakan.',
@@ -39,11 +51,19 @@ class CategoryService
     ];
 
     private CategoryModel $categories;
+    private MasterLogger $logger;
+    private BaseConnection $db;
     private array $msg;
 
-    public function __construct(?CategoryModel $categories = null, ?MasterConfig $cfg = null)
-    {
+    public function __construct(
+        ?CategoryModel $categories = null,
+        ?MasterConfig $cfg = null,
+        ?MasterLogger $logger = null,
+        ?BaseConnection $db = null
+    ) {
         $this->categories = $categories ?? new CategoryModel();
+        $this->db         = $db ?? Database::connect();   // koneksi yang sama dengan model & MasterLogger
+        $this->logger     = $logger ?? new MasterLogger($this->db);
         $this->msg        = array_merge(self::DEFAULTS, ($cfg ?? config('Master'))->messages ?? []);
     }
 
@@ -71,8 +91,12 @@ class CategoryService
         return $this->categories->findById($id);
     }
 
-    /** Tambah kategori (UC-03 langkah 3-6). */
-    public function create(array $input): array
+    /**
+     * Tambah kategori (UC-03 langkah 3-6) + log 'create'.
+     *
+     * @param int $userId id user yang login (users.id), dicatat sebagai changed_by
+     */
+    public function create(array $input, int $userId): array
     {
         $in     = self::clean($input);
         $errors = $this->validate($in, null);
@@ -80,18 +104,47 @@ class CategoryService
             return $this->invalid($errors);
         }
 
+        $this->db->transBegin();
         try {
-            $saved = $this->categories->insertCategory($in);
+            $id = $this->categories->insertCategory($in);
+
+            if ($id > 0) {
+                // Sumber kebenaran = baris yang tersimpan di database
+                $new = MasterLogger::snapshotForCreate($in, $this->categories->findById($id), self::LOG_FIELDS);
+
+                $this->logger->log(
+                    self::LOG_TYPE,
+                    $id,
+                    MasterLogger::label($new, 'code', 'name'),
+                    MasterLogger::CREATE,
+                    null,
+                    $new,
+                    $userId
+                );
+
+                $this->db->transCommit();
+
+                return $this->success('category_created');
+            }
+
+            $this->db->transRollback();
         } catch (DatabaseException $e) {
-            // Dua Admin menyimpan nilai sama bersamaan: pemeriksaan di atas lolos, UNIQUE di database menolak
+            // Dua Admin menyimpan nilai sama bersamaan: pemeriksaan di atas lolos, UNIQUE di database menolak.
+            // Rollback dulu (PostgreSQL membatalkan transaksi yang error) baru cek ulang.
+            $this->db->transRollback();
+
             return $this->afterWriteFailure($in, null, $e);
         }
 
-        return $saved ? $this->success('category_created') : $this->afterWriteFailure($in, null);
+        return $this->afterWriteFailure($in, null);
     }
 
-    /** Ubah kategori (UC-03 langkah 7-8). Kode terkunci bila sudah dipakai produk (kode produk mengikutinya). */
-    public function update(int $id, array $input): array
+    /**
+     * Ubah kategori (UC-03 langkah 7-8) + log 'update'.
+     * Kode terkunci bila sudah dipakai produk (kode produk mengikutinya).
+     * Log hanya berisi kolom yang berubah; bila tidak ada yang berubah, tidak ada yang ditulis.
+     */
+    public function update(int $id, array $input, int $userId): array
     {
         $current = $this->categories->findById($id);
         if ($current === null) {
@@ -108,37 +161,80 @@ class CategoryService
             return $this->invalid($errors);
         }
 
+        [$old, $new] = MasterLogger::diff(MasterLogger::snapshot($current, self::LOG_FIELDS) ?? [], $in);
+        if ($new === []) {
+            return $this->success('category_updated');                        // tidak ada perubahan
+        }
+
+        $this->db->transBegin();
         try {
             $affected = $this->categories->updateCategory($id, $in);
+
+            if ($affected > 0) {
+                $this->logger->log(
+                    self::LOG_TYPE,
+                    $id,
+                    MasterLogger::label($in, 'code', 'name'),                 // label = kondisi setelah diubah
+                    MasterLogger::UPDATE,
+                    $old,
+                    $new,
+                    $userId
+                );
+
+                $this->db->transCommit();
+
+                return $this->success('category_updated');
+            }
+
+            $this->db->transRollback();
         } catch (DatabaseException $e) {
+            $this->db->transRollback();
+
             return $this->afterWriteFailure($in, $id, $e);
         }
 
         // 0 baris terubah: kategori dihapus Admin lain di sela proses
-        return $affected > 0 ? $this->success('category_updated') : $this->failure('not_found', 'not_found');
+        return $this->failure('not_found', 'not_found');
     }
 
-    /** Hapus kategori (UC-03 langkah 9-10). Ditolak bila masih dipakai produk (VR-15, BR-09). */
-    public function delete(int $id): array
+    /** Hapus kategori (UC-03 langkah 9-10) + log 'delete'. Ditolak bila masih dipakai produk (VR-15, BR-09). */
+    public function delete(int $id, int $userId): array
     {
-        if ($this->categories->findById($id) === null) {
+        $current = $this->categories->findById($id);
+        if ($current === null) {
             return $this->failure('not_found', 'not_found');                  // A5
         }
         if ($this->categories->productCount($id) > 0) {
             return $this->inUse();                                            // A3
         }
 
+        $this->db->transBegin();
         try {
             $deleted = $this->categories->deleteById($id);
+
+            if ($deleted > 0) {
+                $this->logger->log(
+                    self::LOG_TYPE,
+                    $id,
+                    MasterLogger::label($current, 'code', 'name'),            // snapshot sebelum dihapus
+                    MasterLogger::DELETE,
+                    MasterLogger::snapshot($current, self::LOG_FIELDS),
+                    null,
+                    $userId
+                );
+
+                $this->db->transCommit();
+
+                return $this->success('category_deleted');
+            }
+
+            $this->db->transRollback();
         } catch (DatabaseException $e) {
             // Foreign key RESTRICT adalah pengaman terakhir
+            $this->db->transRollback();
             log_message('warning', 'Hapus kategori ditolak database: ' . $e->getMessage());
 
             return $this->categories->productCount($id) > 0 ? $this->inUse() : $this->failure('save_failed');
-        }
-
-        if ($deleted > 0) {
-            return $this->success('category_deleted');
         }
 
         return $this->categories->findById($id) === null

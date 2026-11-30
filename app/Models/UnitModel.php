@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Model;
 
 /** Akses data satuan produk (Master Units). Semua query memakai Query Builder / query parameterized (NFR-02). */
@@ -11,6 +12,17 @@ class UnitModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = false; // updated_at diisi manual (now() dari PostgreSQL)
+
+    /** Kolom yang dicatat ke master_logs (sama dengan yang dicatat UnitSeeder). */
+    private const LOG_FIELDS = ['code', 'name'];
+
+    private ?MasterLogger $logger = null;
+
+    private function logger(): MasterLogger
+    {
+        // Pakai koneksi yang sama dengan model, supaya log ikut transaksi yang sedang berjalan
+        return $this->logger ??= new MasterLogger($this->db);
+    }
 
     /**
      * Daftar satuan + jumlah produk yang memakainya, 10 baris per halaman, urut nama. Pager di $this->pager.
@@ -25,7 +37,6 @@ class UnitModel extends Model
         );
 
         if ($search !== '') {
-            // like(): karakter % dan _ pada kata kunci di-escape; argumen terakhir true = ILIKE (PostgreSQL)
             $this->groupStart()
                 ->like('units.code', $search, 'both', true, true)
                 ->orLike('units.name', $search, 'both', true, true)
@@ -84,40 +95,115 @@ class UnitModel extends Model
         return ! empty($row);
     }
 
-    /** @param array{code:string,name:string} $d */
-    public function insertUnit(array $d): bool
-    {
-        return (bool) $this->db->table('units')->insert([
-            'code' => $d['code'],
-            'name' => $d['name'],
-        ]);
-    }
-
-    /** @return int jumlah baris terubah (0 = satuan sudah tidak ada) */
-    public function updateUnit(int $id, array $d): int
-    {
-        $this->db->table('units')
-            ->set('code', $d['code'])
-            ->set('name', $d['name'])
-            ->set('updated_at', 'now()', false)
-            ->where('id', $id)
-            ->update();
-
-        return $this->db->affectedRows();
-    }
-
     /**
-     * Hapus satuan bila belum dipakai produk. Baris dikunci selama pengecekan (FOR UPDATE),
-     * sehingga produk yang dibuat bersamaan (FK menahan lock baris ini) tidak lolos.
+     * Tambah satuan + catat log 'create' dalam satu transaksi.
      *
-     * @return string 'ok' | 'not_found' | 'in_use'
+     * @param array{code:string,name:string} $d
+     * @param int $userId pelaku (users.id)
      */
-    public function deleteIfUnused(int $id): string
+    public function insertUnit(array $d, int $userId): bool
     {
         $this->db->transBegin();
 
         try {
-            $row = $this->db->query('SELECT id FROM units WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            $this->db->table('units')->insert([
+                'code' => $d['code'],
+                'name' => $d['name'],
+            ]);
+            $id = (int) $this->db->insertID();
+
+            // Ambil baris yang tersimpan sebagai sumber kebenaran
+            $stored = $this->findById($id);
+            $new    = MasterLogger::snapshotForCreate($d, $stored, self::LOG_FIELDS);
+
+            $this->logger()->log(
+                'unit',
+                $id,
+                MasterLogger::label($new, 'code'),
+                MasterLogger::CREATE,
+                null,
+                $new,
+                $userId
+            );
+
+            $this->db->transCommit();
+
+            return true;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Ubah satuan + catat log 'update' (hanya kolom yang berubah) dalam satu transaksi.
+     * Bila tidak ada kolom yang berubah, tidak ada update dan tidak ada log.
+     *
+     * @return int jumlah baris terubah (0 = satuan sudah tidak ada). Tanpa perubahan data dianggap 1 (berhasil).
+     */
+    public function updateUnit(int $id, array $d, int $userId): int
+    {
+        $this->db->transBegin();
+
+        try {
+            // Kunci baris agar snapshot "old" akurat walau ada edit bersamaan
+            $current = $this->db->query('SELECT id, code, name FROM units WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            if (! $current) {
+                $this->db->transRollback();
+
+                return 0;
+            }
+
+            $old = MasterLogger::snapshot($current, self::LOG_FIELDS) ?? [];
+            $new = MasterLogger::snapshot($d, self::LOG_FIELDS) ?? [];
+            [$oldDiff, $newDiff] = MasterLogger::diff($old, $new);
+
+            if ($newDiff === []) {
+                $this->db->transRollback(); // tidak ada yang berubah
+
+                return 1;
+            }
+
+            $this->db->table('units')
+                ->set('code', $d['code'])
+                ->set('name', $d['name'])
+                ->set('updated_at', 'now()', false)
+                ->where('id', $id)
+                ->update();
+
+            $this->logger()->log(
+                'unit',
+                $id,
+                MasterLogger::label($new, 'code'),
+                MasterLogger::UPDATE,
+                $oldDiff,
+                $newDiff,
+                $userId
+            );
+
+            $this->db->transCommit();
+
+            return 1;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Hapus satuan bila belum dipakai produk + catat log 'delete' dalam satu transaksi.
+     * Baris dikunci selama pengecekan (FOR UPDATE), sehingga produk yang dibuat bersamaan tidak lolos.
+     *
+     * @return string 'ok' | 'not_found' | 'in_use'
+     */
+    public function deleteIfUnused(int $id, int $userId): string
+    {
+        $this->db->transBegin();
+
+        try {
+            $row = $this->db->query('SELECT id, code, name FROM units WHERE id = ? FOR UPDATE', [$id])->getRowArray();
             if (! $row) {
                 $this->db->transRollback();
 
@@ -131,6 +217,18 @@ class UnitModel extends Model
             }
 
             $this->db->query('DELETE FROM units WHERE id = ?', [$id]);
+
+            $old = MasterLogger::snapshot($row, self::LOG_FIELDS) ?? [];
+            $this->logger()->log(
+                'unit',
+                $id,
+                MasterLogger::label($old, 'code'),
+                MasterLogger::DELETE,
+                $old,
+                null,
+                $userId
+            );
+
             $this->db->transCommit();
 
             return 'ok';

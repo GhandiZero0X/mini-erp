@@ -21,15 +21,6 @@ class CreateUnitsTable extends Migration
         $this->forge->addKey('name', false, false, 'idx_units_name');
         $this->forge->createTable('units');
 
-        // Seed satuan default (agar produk lama punya referensi)
-        $now = date('Y-m-d H:i:s');
-        $this->db->table('units')->insertBatch([
-            ['code' => 'PCS', 'name' => 'Pieces',  'created_at' => $now, 'updated_at' => $now],
-            ['code' => 'KG',  'name' => 'Kilogram','created_at' => $now, 'updated_at' => $now],
-            ['code' => 'BOX', 'name' => 'Box',     'created_at' => $now, 'updated_at' => $now],
-            ['code' => 'LTR', 'name' => 'Liter',   'created_at' => $now, 'updated_at' => $now],
-            ['code' => 'MTR', 'name' => 'Meter',   'created_at' => $now, 'updated_at' => $now],
-        ]);
     }
 
     public function down()

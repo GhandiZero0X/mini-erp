@@ -7,6 +7,12 @@ use App\Models\ProductModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Config\Master as MasterConfig;
 
+/**
+ * Logika bisnis UC-04 Mengelola Produk.
+ *
+ * Setiap perubahan data (tambah/ubah/hapus) dicatat ke master_logs oleh ProductModel dalam transaction yang sama,
+ * karena itu create/update/delete menerima $userId (pelaku).
+ */
 class ProductService
 {
     public const DEFAULTS = [
@@ -21,7 +27,6 @@ class ProductService
         'product_category_invalid'  => 'Kategori tidak valid.',
         'product_price_invalid'     => 'Harga harus berupa angka dan tidak boleh negatif.',
 
-        // ← BARU: pesan validasi batas stok
         'product_min_stock_invalid'       => 'Batas bawah harus berupa bilangan bulat ≥ 0.',
         'product_max_stock_invalid'       => 'Batas atas harus berupa bilangan bulat ≥ 0, atau dikosongkan.',
         'product_max_stock_less_than_min' => 'Batas atas tidak boleh kurang dari batas bawah.',
@@ -73,8 +78,11 @@ class ProductService
         return $this->products->unitOptions();
     }
 
-    /** Tambah produk. Kode TIDAK diinput: dibuat otomatis dari kode kategori + nomor urut oleh ProductModel. */
-    public function create(array $input): array
+    /**
+     * Tambah produk. Kode TIDAK diinput: dibuat otomatis dari kode kategori + nomor urut oleh ProductModel.
+     * $userId = pelaku, dicatat di master_logs.
+     */
+    public function create(array $input, int $userId): array
     {
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
@@ -90,7 +98,7 @@ class ProductService
         }
 
         try {
-            $this->products->insertProduct($this->payload($in));
+            $this->products->insertProduct($this->payload($in), $userId);
         } catch (DatabaseException $e) {
             return $this->afterWriteFailure($in, null, $e);
         }
@@ -99,7 +107,7 @@ class ProductService
     }
 
     /** Ubah produk. Kode dan kategori terkunci: kode otomatis mengikuti kategori saat produk dibuat. */
-    public function update(int $id, array $input): array
+    public function update(int $id, array $input, int $userId): array
     {
         $current = $this->products->findById($id);
         if ($current === null) {
@@ -118,7 +126,7 @@ class ProductService
         }
 
         try {
-            $affected = $this->products->updateProduct($id, $this->payload($in));
+            $affected = $this->products->updateProduct($id, $this->payload($in), $userId);
         } catch (DatabaseException $e) {
             return $this->afterWriteFailure($in, $id, $e);
         }
@@ -130,10 +138,10 @@ class ProductService
         return $this->success('product_updated');
     }
 
-    public function delete(int $id): array
+    public function delete(int $id, int $userId): array
     {
         try {
-            $status = $this->products->deleteIfUnused($id);
+            $status = $this->products->deleteIfUnused($id, $userId);
         } catch (DatabaseException $e) {
             log_message('warning', 'Hapus produk ditolak database: ' . $e->getMessage());
 
@@ -177,13 +185,12 @@ class ProductService
             }
         }
 
-        // ← BARU: validasi min_stock
         // clean() sudah memastikan min_stock bertipe int (dari cast), jadi tinggal cek >= 0
         if ($in['min_stock'] < 0) {
             $e['min_stock'] = $msg['product_min_stock_invalid'];
         }
 
-        // ← BARU: validasi max_stock (boleh kosong = tanpa batas atas)
+        // max_stock boleh kosong = tanpa batas atas
         if ($in['max_stock'] !== '') {
             if (! ctype_digit((string) $in['max_stock'])) {
                 $e['max_stock'] = $msg['product_max_stock_invalid'];
@@ -214,7 +221,6 @@ class ProductService
         ];
     }
 
-    /** ← BARU: payload sekarang mengirim min_stock & max_stock ke Model. */
     private function payload(array $in): array
     {
         return [

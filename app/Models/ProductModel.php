@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Model;
 
 /**
  * Akses data produk (UC-04). Semua query memakai Query Builder / query parameterized (NFR-02).
  * Penulisan produk selalu bersama baris stock_balances (stok awal 0) dalam satu transaction (BR-08).
+ * Setiap tambah/ubah/hapus juga dicatat ke master_logs dalam transaction yang sama.
  */
 class ProductModel extends Model
 {
@@ -14,6 +16,41 @@ class ProductModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = false;
+
+    /** Kolom yang dicatat ke master_logs (sama dengan yang dicatat ProductSeeder). */
+    private const LOG_FIELDS = [
+        'code', 'name', 'unit_id', 'purchase_price', 'selling_price',
+        'category_id', 'min_stock', 'max_stock',
+    ];
+
+    private ?MasterLogger $logger = null;
+
+    private function logger(): MasterLogger
+    {
+        // Pakai koneksi yang sama dengan model, supaya log ikut transaction yang sedang berjalan
+        return $this->logger ??= new MasterLogger($this->db);
+    }
+
+    /**
+     * Snapshot untuk log, dengan tipe dinormalkan supaya perbandingan old/new akurat:
+     * NUMERIC dari DB berbentuk "1700000.00" sedangkan input bisa "1700000", jadi harga dibakukan
+     * ke 2 desimal agar tidak tercatat sebagai perubahan palsu.
+     */
+    private function logSnapshot(array $row): array
+    {
+        $s = MasterLogger::snapshot($row, self::LOG_FIELDS) ?? [];
+
+        foreach (['unit_id', 'category_id', 'min_stock'] as $k) {
+            $s[$k] = (int) $s[$k];
+        }
+        $s['max_stock'] = $s['max_stock'] === null ? null : (int) $s['max_stock'];
+
+        foreach (['purchase_price', 'selling_price'] as $k) {
+            $s[$k] = number_format((float) $s[$k], 2, '.', '');
+        }
+
+        return $s;
+    }
 
     public function listPage(string $search = '', int $perPage = 10): array
     {
@@ -63,8 +100,8 @@ class ProductModel extends Model
         $row['id']          = (int) $row['id'];
         $row['category_id'] = (int) $row['category_id'];
         $row['unit_id']     = (int) $row['unit_id'];
-        $row['min_stock']   = (int) $row['min_stock'];                    // ← BARU: normalize
-        $row['max_stock']   = $row['max_stock'] !== null ? (int) $row['max_stock'] : null; // ← BARU
+        $row['min_stock']   = (int) $row['min_stock'];
+        $row['max_stock']   = $row['max_stock'] !== null ? (int) $row['max_stock'] : null;
 
         return $row;
     }
@@ -160,7 +197,7 @@ SQL)->getResultArray();
     }
 
     /**
-     * Simpan produk baru + baris stok awal 0 dalam satu transaction.
+     * Simpan produk baru + baris stok awal 0 + log 'create' dalam satu transaction.
      * Kode dibuat di sini: awalan = kode kategori, nomor = urutan berikutnya (CPU-001, CPU-002, ...).
      * Baris kategori dikunci (FOR UPDATE) agar dua penyimpanan bersamaan tidak menghasilkan kode kembar.
      *
@@ -168,9 +205,10 @@ SQL)->getResultArray();
      *   name:string, unit_id:int, purchase_price:string,
      *   selling_price:string, category_id:int, min_stock:int, max_stock:?int
      * } $d   (kunci 'code', bila ada, diabaikan)
+     * @param int $userId pelaku (users.id)
      * @return int id produk baru
      */
-    public function insertProduct(array $d): int
+    public function insertProduct(array $d, int $userId): int
     {
         $this->db->transBegin();
         try {
@@ -198,6 +236,21 @@ SQL)->getResultArray();
             $id = (int) $row['id'];
 
             $this->db->query('INSERT INTO stock_balances (product_id, quantity) VALUES (?, 0)', [$id]);
+
+            // Log memakai baris yang tersimpan (sumber kebenaran, termasuk kode hasil generate)
+            $stored = $this->findById($id) ?? array_merge($d, ['code' => $code]);
+            $new    = $this->logSnapshot($stored);
+
+            $this->logger()->log(
+                'product',
+                $id,
+                MasterLogger::label($new, 'code', 'name'),
+                MasterLogger::CREATE,
+                null,
+                $new,
+                $userId
+            );
+
             $this->db->transCommit();
 
             return $id;
@@ -208,37 +261,88 @@ SQL)->getResultArray();
     }
 
     /**
-     * Ubah produk. Kolom kode hanya ikut diubah bila $d['code'] ada (tidak diisi bila terkunci, VR-21).
+     * Ubah produk + catat log 'update' (hanya kolom yang berubah) dalam satu transaction.
+     * Kolom kode hanya ikut diubah bila $d['code'] ada (tidak diisi bila terkunci, VR-21).
      * Stok tidak pernah disentuh di sini (BR-06).
+     * Bila tidak ada kolom yang berubah, tidak ada update dan tidak ada log.
      *
-     * @return int jumlah baris terubah (0 = produk sudah tidak ada)
+     * @return int 0 = produk sudah tidak ada; selain itu dianggap berhasil
      */
-    public function updateProduct(int $id, array $d): int
-    {
-        $b = $this->db->table('products')
-            ->set('name', $d['name'])
-            ->set('unit_id', $d['unit_id'])
-            ->set('purchase_price', $d['purchase_price'])
-            ->set('selling_price', $d['selling_price'])
-            ->set('category_id', $d['category_id'])
-            ->set('min_stock', $d['min_stock'])                             // ← BARU
-            ->set('max_stock', $d['max_stock'])                             // ← BARU (null = tanpa batas)
-            ->set('updated_at', 'now()', false);
-
-        if (array_key_exists('code', $d)) {
-            $b->set('code', $d['code']);
-        }
-
-        $b->where('id', $id)->update();
-
-        return $this->db->affectedRows();
-    }
-
-    public function deleteIfUnused(int $id): string
+    public function updateProduct(int $id, array $d, int $userId): int
     {
         $this->db->transBegin();
         try {
-            $row = $this->db->query('SELECT id FROM products WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            // Kunci baris agar snapshot "old" akurat walau ada edit bersamaan
+            $current = $this->db->query(
+                'SELECT id, code, name, unit_id, purchase_price, selling_price, category_id, min_stock, max_stock
+                 FROM products WHERE id = ? FOR UPDATE',
+                [$id]
+            )->getRowArray();
+            if (! $current) {
+                $this->db->transRollback();
+
+                return 0;
+            }
+
+            $old = $this->logSnapshot($current);
+            $new = $this->logSnapshot(array_merge($current, $d));
+            [$oldDiff, $newDiff] = MasterLogger::diff($old, $new);
+
+            if ($newDiff === []) {
+                $this->db->transRollback(); // tidak ada yang berubah
+
+                return 1;
+            }
+
+            $b = $this->db->table('products')
+                ->set('name', $d['name'])
+                ->set('unit_id', $d['unit_id'])
+                ->set('purchase_price', $d['purchase_price'])
+                ->set('selling_price', $d['selling_price'])
+                ->set('category_id', $d['category_id'])
+                ->set('min_stock', $d['min_stock'])
+                ->set('max_stock', $d['max_stock'])                          // null = tanpa batas
+                ->set('updated_at', 'now()', false);
+
+            if (array_key_exists('code', $d)) {
+                $b->set('code', $d['code']);
+            }
+
+            $b->where('id', $id)->update();
+
+            $this->logger()->log(
+                'product',
+                $id,
+                MasterLogger::label($new, 'code', 'name'),
+                MasterLogger::UPDATE,
+                $oldDiff,
+                $newDiff,
+                $userId
+            );
+
+            $this->db->transCommit();
+
+            return 1;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * Hapus produk bila belum dipakai + catat log 'delete' dalam satu transaction.
+     *
+     * @return string 'ok' | 'not_found' | 'in_use'
+     */
+    public function deleteIfUnused(int $id, int $userId): string
+    {
+        $this->db->transBegin();
+        try {
+            $row = $this->db->query(
+                'SELECT id, code, name, unit_id, purchase_price, selling_price, category_id, min_stock, max_stock
+                 FROM products WHERE id = ? FOR UPDATE',
+                [$id]
+            )->getRowArray();
             if (! $row) {
                 $this->db->transRollback();
                 return 'not_found';
@@ -250,6 +354,18 @@ SQL)->getResultArray();
 
             $this->db->query('DELETE FROM stock_balances WHERE product_id = ?', [$id]);
             $this->db->query('DELETE FROM products WHERE id = ?', [$id]);
+
+            $old = $this->logSnapshot($row);
+            $this->logger()->log(
+                'product',
+                $id,
+                MasterLogger::label($old, 'code', 'name'),
+                MasterLogger::DELETE,
+                $old,
+                null,
+                $userId
+            );
+
             $this->db->transCommit();
 
             return 'ok';

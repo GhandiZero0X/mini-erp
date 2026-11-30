@@ -63,7 +63,7 @@ class Categories extends BaseController
     public function create()
     {
         $input  = $this->request->getPost(['code', 'name', 'description']);
-        $result = $this->service()->create($input);
+        $result = $this->service()->create($input, $this->userId());
 
         if (! $result['ok']) {
             return $this->backToForm('/categories/new', $result, $input);
@@ -93,7 +93,7 @@ class Categories extends BaseController
     public function update(int $id)
     {
         $input  = $this->request->getPost(['code', 'name', 'description']);
-        $result = $this->service()->update($id, $input);
+        $result = $this->service()->update($id, $input, $this->userId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();
@@ -108,13 +108,22 @@ class Categories extends BaseController
     /** POST /categories/{id}/delete (HTML form hanya mengenal GET/POST) */
     public function delete(int $id)
     {
-        $result = $this->service()->delete($id);
+        $result = $this->service()->delete($id, $this->userId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();
         }
 
         return redirect()->to('/categories')->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    /**
+     * Id user yang sedang login = pelaku di master_logs.changed_by.
+     * SESUAIKAN dengan cara aplikasi menyimpan user login (di sini diasumsikan session 'user_id').
+     */
+    private function userId(): int
+    {
+        return (int) session()->get('user_id');
     }
 
     /** Kembali ke form dengan pesan; isian tidak hilang (UI standar SRS). */

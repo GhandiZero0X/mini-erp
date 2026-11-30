@@ -2,12 +2,16 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Database\Seeder;
 
 class CategorySeeder extends Seeder
 {
     public function run()
     {
+        $logger  = new MasterLogger($this->db);
+        $adminId = $logger->seederUserId();
+
         // [kode, nama, deskripsi]: kode = awalan kode produk (CPU -> CPU-001), semuanya unik
         $categories = [
             ['CPU', 'Processor',    'Prosesor (CPU) untuk komputer desktop dan laptop'],
@@ -23,13 +27,17 @@ class CategorySeeder extends Seeder
         ];
 
         foreach ($categories as [$code, $name, $description]) {
-            if ($this->db->table('categories')->where('name', $name)->countAllResults() === 0) {
-                $this->db->table('categories')->insert([
-                    'code'        => $code,
-                    'name'        => $name,
-                    'description' => $description,
-                ]);
+            if ($this->db->table('categories')->where('name', $name)->countAllResults() > 0) {
+                continue;
             }
+
+            $data = compact('code', 'name', 'description');
+
+            $this->db->transStart();
+            $this->db->table('categories')->insert($data);
+            $id = (int) $this->db->insertID();
+            $logger->log('category', $id, "{$code} - {$name}", MasterLogger::CREATE, null, $data, $adminId, 'seeder');
+            $this->db->transComplete();
         }
     }
 }

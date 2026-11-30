@@ -10,6 +10,9 @@ use Config\Master as MasterConfig;
 /**
  * Logika bisnis Master Satuan (Units): kode & nama wajib dan unik, satuan yang sudah dipakai produk tidak boleh dihapus (VR-15).
  *
+ * Setiap perubahan data (tambah/ubah/hapus) dicatat ke master_logs oleh UnitModel dalam transaksi yang sama,
+ * karena itu create/update/delete menerima $userId (pelaku).
+ *
  * Setiap method mengembalikan:
  *   ['ok' => bool, 'code' => 'ok'|'invalid'|'not_found'|'in_use'|'failed',
  *    'errors' => [field => pesan], 'message' => string]
@@ -45,7 +48,6 @@ class UnitService
 
     /**
      * Daftar halaman ini; $search = kata kunci kode/nama (boleh kosong).
-     * 'search' pada hasil adalah kata kunci yang sudah dibersihkan, dipakai lagi oleh view & redirect.
      *
      * @return array{rows: array, pager: mixed, search: string}
      */
@@ -62,8 +64,8 @@ class UnitService
         return $this->units->findById($id);
     }
 
-    /** Tambah satuan. */
-    public function create(array $input): array
+    /** Tambah satuan. $userId = pelaku, dicatat di master_logs. */
+    public function create(array $input, int $userId): array
     {
         $in     = self::clean($input);
         $errors = $this->validate($in, null);
@@ -72,7 +74,7 @@ class UnitService
         }
 
         try {
-            $saved = $this->units->insertUnit($in);
+            $saved = $this->units->insertUnit($in, $userId);
         } catch (DatabaseException $e) {
             // Dua Admin menyimpan kode sama bersamaan: pemeriksaan di atas lolos, UNIQUE di database menolak
             return $this->afterWriteFailure($in, null, $e);
@@ -82,7 +84,7 @@ class UnitService
     }
 
     /** Ubah satuan. Produk memakai id satuan, jadi mengubah kode/nama aman bagi data yang sudah ada. */
-    public function update(int $id, array $input): array
+    public function update(int $id, array $input, int $userId): array
     {
         if ($this->units->findById($id) === null) {
             return $this->failure('not_found', 'not_found');
@@ -95,7 +97,7 @@ class UnitService
         }
 
         try {
-            $affected = $this->units->updateUnit($id, $in);
+            $affected = $this->units->updateUnit($id, $in, $userId);
         } catch (DatabaseException $e) {
             return $this->afterWriteFailure($in, $id, $e);
         }
@@ -105,10 +107,10 @@ class UnitService
     }
 
     /** Hapus satuan. Ditolak bila masih dipakai produk (VR-15, BR-09). */
-    public function delete(int $id): array
+    public function delete(int $id, int $userId): array
     {
         try {
-            $status = $this->units->deleteIfUnused($id);
+            $status = $this->units->deleteIfUnused($id, $userId);
         } catch (DatabaseException $e) {
             // Foreign key RESTRICT adalah pengaman terakhir.
             log_message('warning', 'Hapus satuan ditolak database: ' . $e->getMessage());

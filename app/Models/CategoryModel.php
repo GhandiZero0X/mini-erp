@@ -103,14 +103,19 @@ class CategoryModel extends Model
         return ! empty($this->db->query($sql . ' LIMIT 1', $binds)->getRowArray());
     }
 
-    /** @param array{code:string, name:string, description:string} $d */
-    public function insertCategory(array $d): bool
+    /**
+     * @param array{code:string, name:string, description:string} $d
+     * @return int id kategori baru (0 = insert gagal); dipakai Service untuk mencatat master_logs
+     */
+    public function insertCategory(array $d): int
     {
-        return (bool) $this->db->table('categories')->insert([
+        $ok = $this->db->table('categories')->insert([
             'code'        => $d['code'],
             'name'        => $d['name'],
             'description' => $d['description'],
         ]);
+
+        return $ok ? (int) $this->db->insertID() : 0;
     }
 
     /**
