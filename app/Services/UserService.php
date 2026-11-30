@@ -24,7 +24,7 @@ class UserService
     {
         $this->users = $users ?? new UserModel();
         $this->roles = $roles ?? new RoleModel();
-        $this->msg   = ($cfg ?? config('Auth'))->userMessages;
+        $this->msg = ($cfg ?? config('Auth'))->userMessages;
     }
 
     /** @return array{rows: array, pager: mixed} */
@@ -45,16 +45,25 @@ class UserService
         return $this->roles->all();
     }
 
+    /** Opsi peran untuk form ubah: peran Admin tidak ditampilkan (mencegah salah promosi). */
+    public function roleOptionsForEdit(): array
+    {
+        return array_values(array_filter(
+            $this->roles->all(),
+            static fn(array $r) => $r['code'] !== 'admin'
+        ));
+    }
+
     /** Tambah akun (UC-21 langkah 3-6). */
     public function create(array $input): array
     {
-        $in     = self::clean($input);
+        $in = self::clean($input);
         $errors = self::validateFields($in, $this->msg, true, true);
 
-        if (! isset($errors['role_id']) && ! $this->roles->exists($in['role_id'])) {
+        if (!isset($errors['role_id']) && !$this->roles->exists($in['role_id'])) {
             $errors['role_id'] = $this->msg['role_required'];
         }
-        if (! isset($errors['username']) && $this->users->usernameExists($in['username'])) {
+        if (!isset($errors['username']) && $this->users->usernameExists($in['username'])) {
             $errors['username'] = $this->msg['username_taken'];
         }
         if ($errors !== []) {
@@ -79,7 +88,7 @@ class UserService
             return $this->failure('save_failed');
         }
 
-        if (! $saved) {
+        if (!$saved) {
             return $this->users->usernameExists($in['username'])
                 ? $this->invalid(['username' => $this->msg['username_taken']])
                 : $this->failure('save_failed');
@@ -88,38 +97,54 @@ class UserService
         return $this->success('created');
     }
 
-    /** Ubah nama dan peran. Username tidak dapat diubah (VR-34), jadi tidak diproses. */
-    public function update(int $id, array $input): array
-    {
-        $in     = self::clean($input);
-        $errors = self::validateFields($in, $this->msg, false, false);
-
-        $roleCode = null;
-        if (! isset($errors['role_id'])) {
-            $roleCode = $this->roles->codeById($in['role_id']);
-            if ($roleCode === null) {
-                $errors['role_id'] = $this->msg['role_required'];
-            }
-        }
-        if ($errors !== []) {
-            return $this->invalid($errors);
-        }
-
-        try {
-            $status = $this->users->updateWithAdminGuard($id, $in['full_name'], $in['role_id'], $roleCode);
-        } catch (DatabaseException $e) {
-            log_message('error', 'Gagal mengubah akun: ' . $e->getMessage());
-
-            return $this->failure('save_failed');
-        }
-
-        return match ($status) {
-            'ok'        => $this->success('updated'),
-            'not_found' => $this->failure('not_found', 'not_found'),
-            'blocked'   => $this->failure('last_admin', 'blocked'),
-            default     => $this->failure('save_failed'),
-        };
+/** Ubah nama dan peran. Username tidak dapat diubah (VR-34), jadi tidak diproses. */
+public function update(int $id, array $input): array
+{
+    $target = $this->users->findById($id);
+    if ($target === null) {
+        return $this->failure('not_found', 'not_found');
     }
+
+    $in = self::clean($input);
+
+    // Akun Admin: peran dikunci, abaikan input role_id dari browser.
+    if ($target['role_code'] === 'admin') {
+        $roleIdByCode  = array_column($this->roles->all(), 'id', 'code');
+        $in['role_id'] = (int) ($roleIdByCode['admin'] ?? 0);
+    }
+
+    $errors = self::validateFields($in, $this->msg, false, false);
+
+    $roleCode = null;
+    if (! isset($errors['role_id'])) {
+        $roleCode = $this->roles->codeById($in['role_id']);
+
+        if ($roleCode === null) {
+            $errors['role_id'] = $this->msg['role_required'];
+        } elseif ($roleCode === 'admin' && $target['role_code'] !== 'admin') {
+            // Server-side: akun non-Admin tidak boleh dipromosikan ke Admin lewat form ubah
+            $errors['role_id'] = $this->msg['role_required'];
+        }
+    }
+    if ($errors !== []) {
+        return $this->invalid($errors);
+    }
+
+    try {
+        $status = $this->users->updateWithAdminGuard($id, $in['full_name'], $in['role_id'], $roleCode);
+    } catch (DatabaseException $e) {
+        log_message('error', 'Gagal mengubah akun: ' . $e->getMessage());
+
+        return $this->failure('save_failed');
+    }
+
+    return match ($status) {
+        'ok'        => $this->success('updated'),
+        'not_found' => $this->failure('not_found', 'not_found'),
+        'blocked'   => $this->failure('last_admin', 'blocked'),
+        default     => $this->failure('save_failed'),
+    };
+}
 
     /** Aktifkan/nonaktifkan akun (VR-37). Hasil 'message' menyebut tindakan yang terjadi. */
     public function toggleActive(int $id, int $actorId): array
@@ -133,10 +158,10 @@ class UserService
         }
 
         return match ($r['status']) {
-            'ok'        => $this->success($r['active'] ? 'activated' : 'deactivated'),
+            'ok' => $this->success($r['active'] ? 'activated' : 'deactivated'),
             'not_found' => $this->failure('not_found', 'not_found'),
-            'blocked'   => $this->failure('last_admin', 'blocked'),
-            default     => $this->failure('save_failed'),
+            'blocked' => $this->failure('last_admin', 'blocked'),
+            default => $this->failure('save_failed'),
         };
     }
 
@@ -200,7 +225,7 @@ class UserService
                 $e['username'] = $msg['username_required'];                // VR-34
             } elseif (mb_strlen($in['username']) > 50) {
                 $e['username'] = $msg['username_max'];
-            } elseif (! preg_match('/^[A-Za-z0-9._-]+$/', $in['username'])) {
+            } elseif (!preg_match('/^[A-Za-z0-9._-]+$/', $in['username'])) {
                 $e['username'] = $msg['username_format'];
             }
         }
@@ -225,9 +250,9 @@ class UserService
     {
         return [
             'full_name' => trim((string) ($input['full_name'] ?? '')),
-            'username'  => trim((string) ($input['username'] ?? '')),
-            'password'  => (string) ($input['password'] ?? ''),
-            'role_id'   => (int) ($input['role_id'] ?? 0),
+            'username' => trim((string) ($input['username'] ?? '')),
+            'password' => (string) ($input['password'] ?? ''),
+            'role_id' => (int) ($input['role_id'] ?? 0),
         ];
     }
 

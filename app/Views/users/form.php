@@ -4,8 +4,8 @@
  * Saat ubah: username dikunci (VR-34) dan tidak ada kolom password (gunakan Reset Password).
  */
 $isEdit = $mode === 'edit';
-$val    = static fn (string $key, $fallback = '') => $old[$key] ?? $fallback;
-$invalid = static fn (string $key) => isset($errors[$key]) ? ' is-invalid' : '';
+$val = static fn(string $key, $fallback = '') => $old[$key] ?? $fallback;
+$invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
 ?>
 <?= $this->extend('layouts/main') ?>
 
@@ -239,7 +239,7 @@ $invalid = static fn (string $key) => isset($errors[$key]) ? ' is-invalid' : '';
             </div>
 
             <div class="row g-3">
-                <?php if (! $isEdit): ?>
+                <?php if (!$isEdit): ?>
                 <div class="col-md-6">
                     <label for="password" class="form-label">Password Awal <span class="text-danger">*</span></label>
                     <div class="input-group has-validation">
@@ -258,10 +258,22 @@ $invalid = static fn (string $key) => isset($errors[$key]) ? ' is-invalid' : '';
                 <div class="<?= $isEdit ? 'col-md-12' : 'col-md-6' ?>">
                     <label for="role_id" class="form-label">Peran <span class="text-danger">*</span></label>
                     <?php
+                    $roleLocked = $roleLocked ?? false;
                     // Saat ubah: pilih peran saat ini; setelah gagal validasi: pertahankan pilihan terakhir
                     $roleIdByCode = array_column($roles, 'id', 'code');
-                    $selected     = (int) $val('role_id', $user ? ($roleIdByCode[$user['role_code']] ?? 0) : 0);
+                    $selected = (int) $val('role_id', $user ? ($roleIdByCode[$user['role_code']] ?? 0) : 0);
                     ?>
+
+                    <?php if ($roleLocked): ?>
+                    <!-- Akun Admin: peran dikunci, role_id dikirim lewat hidden input -->
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-person-gear"></i></span>
+                        <input type="text" class="form-control" id="role_id" value="<?= esc($user['role_name']) ?>"
+                            disabled>
+                    </div>
+                    <input type="hidden" name="role_id" value="<?= (int) ($roleIdByCode['admin'] ?? 0) ?>">
+                    <div class="form-text mt-1">Peran Administrator tidak dapat diubah dari halaman ini.</div>
+                    <?php else: ?>
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-person-gear"></i></span>
                         <select class="form-select<?= $invalid('role_id') ?>" id="role_id" name="role_id">
@@ -274,6 +286,7 @@ $invalid = static fn (string $key) => isset($errors[$key]) ? ' is-invalid' : '';
                         </select>
                     </div>
                     <div class="invalid-feedback d-block"><?= esc($errors['role_id'] ?? '') ?></div>
+                    <?php endif; ?>
                 </div>
             </div>
         </section>
