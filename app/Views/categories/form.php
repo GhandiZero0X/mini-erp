@@ -292,7 +292,6 @@ $codeLocked = $isEdit && (int) ($category['product_count'] ?? 0) > 0; // kode di
                     </div>
                     <div id="nameHelp" class="cat-help">
                         <span>Nama harus unik, belum dipakai kategori lain.</span>
-                        <span class="cat-count"><span id="nameCount">0</span>/100</span>
                     </div>
                 </div>
 
@@ -308,7 +307,6 @@ $codeLocked = $isEdit && (int) ($category['product_count'] ?? 0) > 0; // kode di
                     </div>
                     <div id="descHelp" class="cat-help">
                         <span>Deskripsi harus unik, tidak sama dengan kategori lain.</span>
-                        <span class="cat-count"><span id="descCount">0</span>/255</span>
                     </div>
                 </div>
 
@@ -360,8 +358,6 @@ $codeLocked = $isEdit && (int) ($category['product_count'] ?? 0) > 0; // kode di
     var codeEl = document.getElementById('code');
     var nameEl = document.getElementById('name');
     var descEl = document.getElementById('description');
-    var nameCount = document.getElementById('nameCount');
-    var descCount = document.getElementById('descCount');
     var prevName = document.getElementById('prevName');
     var prevDesc = document.getElementById('prevDesc');
     var prevProd = document.getElementById('prevProd');
@@ -373,10 +369,6 @@ $codeLocked = $isEdit && (int) ($category['product_count'] ?? 0) > 0; // kode di
         var n = nameEl.value.trim();
         var d = descEl.value.trim();
         var c = codeEl.value.trim();
-        nameCount.textContent = nameEl.value.length;
-        descCount.textContent = descEl.value.length;
-        nameCount.parentNode.classList.toggle('is-near', nameEl.value.length >= 90);
-        descCount.parentNode.classList.toggle('is-near', descEl.value.length >= 230);
         prevName.textContent = n || 'Nama kategori';
         prevName.classList.toggle('is-empty', n === '');
         prevDesc.textContent = d || 'Deskripsi kategori';
@@ -406,5 +398,7 @@ $codeLocked = $isEdit && (int) ($category['product_count'] ?? 0) > 0; // kode di
     });
 })();
 </script>
+
+<?= $this->include('partials/char_counter') ?>
 
 <?= $this->endSection() ?>

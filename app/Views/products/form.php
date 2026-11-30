@@ -547,4 +547,6 @@ $cannotSave = ($categories === [] || $units === []);
 })();
 </script>
 
+<?= $this->include('partials/char_counter') ?>
+
 <?= $this->endSection() ?>

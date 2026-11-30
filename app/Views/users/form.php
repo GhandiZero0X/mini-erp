@@ -314,4 +314,6 @@ if (toggle) {
 }
 </script>
 
+<?= $this->include('partials/char_counter') ?>
+
 <?= $this->endSection() ?>

@@ -142,4 +142,6 @@ $err    = static fn (string $f): ?string => $errors[$f] ?? null;
     </div>
 </div>
 
+<?= $this->include('partials/char_counter') ?>
+
 <?= $this->endSection() ?>

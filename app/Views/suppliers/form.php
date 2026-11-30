@@ -259,4 +259,6 @@ $isEdit = $supplier !== null;
     </form>
 </div>
 
+<?= $this->include('partials/char_counter') ?>
+
 <?= $this->endSection() ?>
