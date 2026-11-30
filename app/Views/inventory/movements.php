@@ -2,6 +2,7 @@
 /**
  * UI-15 Histori mutasi stok. Variabel: $rows, $pager, $products, $filter, $errors.
  * Filter produk opsional; periode default bulan berjalan; urut dari yang terbaru.
+ * Kolom: Stok Awal, Masuk, Keluar, Stok Akhir.
  */
 $this->extend('layouts/main');
 
@@ -17,7 +18,7 @@ $typeBadge = static function (string $t): string {
 
 // Link referensi hanya untuk pengguna yang berhak membuka dokumen tujuan
 $refUrl = static function (array $r): ?string {
-    $type = (string) $r['reference_type'];
+    $type = strtoupper(trim((string) $r['reference_type']));
     $id = $r['reference_id'];
     if ($id === null) return null;
 
@@ -29,6 +30,8 @@ $refUrl = static function (array $r): ?string {
     }
     return null;
 };
+
+$fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
 ?>
 <?= $this->section('content') ?>
 
@@ -127,7 +130,14 @@ $refUrl = static function (array $r): ?string {
 }
 
 /* ---------- Tabel ---------- */
+/* Isi sel tidak turun ke bawah; bila terlalu lebar, tabel digeser ke kiri/kanan */
+.mov-table {
+    min-width: 1100px;
+}
+
+.mov-table th,
 .mov-table td {
+    white-space: nowrap;
     vertical-align: middle;
 }
 
@@ -152,7 +162,7 @@ $refUrl = static function (array $r): ?string {
 
 .mov-product {
     font-weight: 600;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
 }
 
 .mov-unit {
@@ -208,10 +218,23 @@ $refUrl = static function (array $r): ?string {
     color: #b91c1c;
 }
 
+.mov-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    font-size: .92rem;
+    color: #3b4358;
+}
+
+.mov-num-end {
+    font-weight: 800;
+    color: #1f2540;
+}
+
 .mov-ref {
     font-weight: 600;
     color: #4338ca;
     text-decoration: none;
+    white-space: nowrap;
 }
 
 .mov-ref:hover {
@@ -262,49 +285,6 @@ $refUrl = static function (array $r): ?string {
     .mov-filter-row {
         flex-direction: column;
         align-items: stretch;
-    }
-
-    .mov-table,
-    .mov-table tbody,
-    .mov-table tr,
-    .mov-table td {
-        display: block;
-        width: 100%;
-    }
-
-    .mov-table thead {
-        display: none;
-    }
-
-    .mov-table tbody tr {
-        padding: .9rem 1.1rem;
-        border-bottom: 1px solid var(--app-line);
-    }
-
-    .mov-table tbody tr:last-child {
-        border-bottom: 0;
-    }
-
-    .mov-table tbody td {
-        padding: .3rem 0;
-        border: 0;
-        text-align: left !important;
-    }
-
-    .mov-table td[data-th] {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 1rem;
-    }
-
-    .mov-table td[data-th]::before {
-        content: attr(data-th);
-        color: var(--app-muted);
-        font-size: .76rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: .05em;
     }
 }
 </style>
@@ -380,8 +360,11 @@ $refUrl = static function (array $r): ?string {
                 <tr>
                     <th style="width: 150px;">Tanggal</th>
                     <th>Produk</th>
-                    <th style="width: 130px;">Jenis</th>
-                    <th class="text-end" style="width: 100px;">Kuantitas</th>
+                    <th style="width: 120px;">Jenis</th>
+                    <th class="text-end" style="width: 90px;">Stok Awal</th>
+                    <th class="text-end" style="width: 90px;">Masuk</th>
+                    <th class="text-end" style="width: 90px;">Keluar</th>
+                    <th class="text-end" style="width: 90px;">Stok Akhir</th>
                     <th>Dokumen Ref.</th>
                     <th>Dicatat Oleh</th>
                 </tr>
@@ -389,7 +372,7 @@ $refUrl = static function (array $r): ?string {
             <tbody>
                 <?php if ($rows === []): ?>
                 <tr>
-                    <td colspan="6" class="p-0">
+                    <td colspan="9" class="p-0">
                         <div class="mov-empty">
                             <div class="mov-empty-ico"><i class="bi bi-inbox"></i></div>
                             <h3>Tidak Ada Mutasi</h3>
@@ -400,16 +383,16 @@ $refUrl = static function (array $r): ?string {
                 </tr>
                 <?php else: ?>
                 <?php foreach ($rows as $r):
-                        $qty = (float) $r['quantity_change'];
-                        $sign = $qty > 0 ? '+' : '';
-                        $qtyCls = $qty > 0 ? 'is-up' : ($qty < 0 ? 'is-down' : '');
-                        $url = $refUrl($r);
+                        $qty     = (int) $r['quantity_change'];
+                        $in      = $qty > 0 ? $qty : 0;
+                        $out     = $qty < 0 ? abs($qty) : 0;
+                        $url     = $refUrl($r);
                         $typeRaw = (string) $r['movement_type'];
                         ?>
                 <tr>
                     <td><span class="mov-date"><?= esc(format_datetime($r['movement_date'])) ?></span></td>
                     <td>
-                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <div class="d-flex align-items-center gap-2 flex-nowrap">
                             <span class="mov-code"><?= esc($r['code']) ?></span>
                             <span class="mov-product"><?= esc($r['product_name']) ?></span>
                         </div>
@@ -420,10 +403,25 @@ $refUrl = static function (array $r): ?string {
                             <?= esc(ucfirst($typeRaw)) ?>
                         </span>
                     </td>
-                    <td class="text-end" data-th="Kuantitas">
-                        <span class="mov-qty <?= $qtyCls ?>">
-                            <?= esc($sign . number_format($qty, 0, ',', '.')) ?>
-                        </span>
+                    <td class="text-end" data-th="Stok Awal">
+                        <span class="mov-num"><?= esc($fmt($r['stock_before'])) ?></span>
+                    </td>
+                    <td class="text-end" data-th="Masuk">
+                        <?php if ($in > 0): ?>
+                        <span class="mov-qty is-up">+<?= esc($fmt($in)) ?></span>
+                        <?php else: ?>
+                        <span class="text-muted">-</span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="text-end" data-th="Keluar">
+                        <?php if ($out > 0): ?>
+                        <span class="mov-qty is-down">-<?= esc($fmt($out)) ?></span>
+                        <?php else: ?>
+                        <span class="text-muted">-</span>
+                        <?php endif; ?>
+                    </td>
+                    <td class="text-end" data-th="Stok Akhir">
+                        <span class="mov-num mov-num-end"><?= esc($fmt($r['stock_after'])) ?></span>
                     </td>
                     <td data-th="Dokumen Ref.">
                         <?php if ($r['reference_number'] === null): ?>

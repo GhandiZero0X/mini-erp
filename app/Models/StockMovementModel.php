@@ -7,6 +7,10 @@ use CodeIgniter\Model;
 /**
  * Histori mutasi stok (UI-15, UC-16). Read-only, selalu urut dari yang terbaru.
  * Filter: produk (opsional), rentang tanggal (inklusif; end + 1 hari sebagai batas eksklusif).
+ *
+ * Saldo per baris:
+ *  - stock_after  = saldo sekarang (stock_balances) dikurangi semua mutasi setelah baris ini
+ *  - stock_before = stock_after - quantity_change
  */
 class StockMovementModel extends Model
 {
@@ -23,11 +27,19 @@ class StockMovementModel extends Model
              stock_movements.reference_id, stock_movements.reference_number, stock_movements.notes,
              p.code, p.name AS product_name,
              un.code AS unit,
-             u.full_name AS created_by_name',
+             u.full_name AS created_by_name,
+             (COALESCE(sb.quantity, 0) - COALESCE((
+                 SELECT SUM(m2.quantity_change)
+                 FROM stock_movements m2
+                 WHERE m2.product_id = stock_movements.product_id
+                   AND (m2.movement_date > stock_movements.movement_date
+                        OR (m2.movement_date = stock_movements.movement_date AND m2.id > stock_movements.id))
+             ), 0)) AS stock_after',
             false
         )
             ->join('products p', 'p.id = stock_movements.product_id')
             ->join('units un', 'un.id = p.unit_id', 'left')
+            ->join('stock_balances sb', 'sb.product_id = stock_movements.product_id', 'left')
             ->join('users u', 'u.id = stock_movements.created_by');
 
         if ($productId !== null && $productId > 0) {
@@ -49,6 +61,8 @@ class StockMovementModel extends Model
             $r['id']              = (int) $r['id'];
             $r['quantity_change'] = (int) $r['quantity_change'];
             $r['reference_id']    = $r['reference_id'] !== null ? (int) $r['reference_id'] : null;
+            $r['stock_after']     = (int) $r['stock_after'];
+            $r['stock_before']    = $r['stock_after'] - $r['quantity_change'];
         }
         return $rows;
     }
