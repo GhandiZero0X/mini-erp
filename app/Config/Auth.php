@@ -74,6 +74,7 @@ class Auth extends BaseConfig
         'report_sales'    => ['admin' => 'R', 'sales' => 'R', 'manajer' => 'R'],
         'report_stock'    => ['admin' => 'R', 'gudang' => 'R', 'sales' => 'R', 'manajer' => 'R'],
         'report_top'      => ['admin' => 'R', 'manajer' => 'R'],
+        'master_log'      => ['admin' => 'R'],
     ];
 
     /** Keterangan singkat peran untuk dashboard (UI-02). */
@@ -98,6 +99,9 @@ class Auth extends BaseConfig
         ['group' => 'Master Data',  'label' => 'Supplier',           'path' => 'suppliers',        'icon' => 'bi-truck',           'feature' => 'master_data',     'ready' => true, 'desc' => 'Kelola data supplier.'],
         ['group' => 'Master Data',  'label' => 'Customer',           'path' => 'customers',        'icon' => 'bi-people',          'feature' => 'master_data',     'ready' => true, 'desc' => 'Kelola data customer.'],
 
+        ['group' => 'Administrasi', 'label' => 'Pengguna',           'path' => 'users',            'icon' => 'bi-person-gear',     'feature' => 'users',           'ready' => true,  'desc' => 'Kelola akun pengguna.'],
+        ['group' => 'Administrasi', 'label' => 'History Data','path' => 'master-logs',     'icon' => 'bi-journal-text',    'feature' => 'master_log',      'ready' => true,  'desc' => 'History data master.'],
+
         ['group' => 'Purchasing',   'label' => 'Purchase Order',     'path' => 'purchase-orders',  'icon' => 'bi-cart-plus',        'feature' => 'purchase_order', 'ready' => true, 'desc' => 'Buat PO atau setujui PO.'],
         ['group' => 'Purchasing',   'label' => 'Goods Receipt',      'path' => 'goods-receipts',   'icon' => 'bi-box-arrow-in-down','feature' => 'goods_receipt',  'ready' => true, 'desc' => 'Catat penerimaan barang.'],
 
@@ -111,8 +115,6 @@ class Auth extends BaseConfig
         ['group' => 'Laporan',      'label' => 'Laporan Penjualan',  'path' => 'reports/sales',    'icon' => 'bi-file-earmark-bar-graph','feature' => 'report_sales',   'ready' => true, 'desc' => 'Rekap penjualan per periode.'],
         ['group' => 'Laporan',      'label' => 'Laporan Stok',       'path' => 'reports/stock',    'icon' => 'bi-file-earmark-bar-graph','feature' => 'report_stock',   'ready' => true, 'desc' => 'Kondisi stok terkini.'],
         ['group' => 'Laporan',      'label' => 'Produk Terlaris',    'path' => 'reports/top-products','icon' => 'bi-trophy',       'feature' => 'report_top',      'ready' => true, 'desc' => '10 produk terlaris per periode.'],
-
-        ['group' => 'Administrasi', 'label' => 'Pengguna',           'path' => 'users',            'icon' => 'bi-person-gear',     'feature' => 'users',           'ready' => true,  'desc' => 'Kelola akun pengguna.'],
     ];
 
     /** Pemeriksaan hak akses terpusat (NFR-19). $level: 'R' = lihat, 'W' = ubah/proses. */
