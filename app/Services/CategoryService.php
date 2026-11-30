@@ -2,31 +2,53 @@
 
 namespace App\Services;
 
+use App\Libraries\InputGuard;
 use App\Models\CategoryModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Config\Master as MasterConfig;
 
 /**
  * Logika bisnis UC-03 Mengelola Kategori (VR-15, VR-19, VR-20).
+ * Kategori punya kode (awalan kode produk otomatis), nama, dan deskripsi; ketiganya unik.
  *
  * Setiap method mengembalikan:
  *   ['ok' => bool, 'code' => 'ok'|'invalid'|'not_found'|'in_use'|'failed',
  *    'errors' => [field => pesan], 'message' => string]
+ *
+ * Teks pesan dibaca dari Config\Master::$messages; kunci yang belum ada memakai DEFAULTS.
  */
 class CategoryService
 {
+    public const DEFAULTS = [
+        'category_code_required'        => 'Kode kategori wajib diisi.',
+        'category_code_taken'           => 'Kode kategori sudah digunakan.',
+        'category_code_max'             => 'Kode kategori maksimal 10 karakter.',
+        'category_code_format'          => 'Kode kategori hanya boleh huruf dan angka, tanpa spasi.',
+        'category_name_required'        => 'Nama kategori wajib diisi.',
+        'category_name_taken'           => 'Nama kategori sudah digunakan.',
+        'category_name_max'             => 'Nama kategori maksimal 100 karakter.',
+        'category_description_required' => 'Deskripsi kategori wajib diisi.',
+        'category_description_taken'    => 'Deskripsi kategori sudah digunakan.',
+        'category_description_max'      => 'Deskripsi kategori maksimal 255 karakter.',
+        'category_created'              => 'Kategori berhasil ditambahkan.',
+        'category_updated'              => 'Kategori berhasil diperbarui.',
+        'category_deleted'              => 'Kategori berhasil dihapus.',
+        'in_use'                        => 'Data tidak dapat dihapus karena sudah digunakan pada %s.', // VR-15
+        'not_found'                     => 'Data tidak ditemukan.',
+        'save_failed'                   => 'Data gagal disimpan. Silakan coba lagi.',
+    ];
+
     private CategoryModel $categories;
     private array $msg;
 
     public function __construct(?CategoryModel $categories = null, ?MasterConfig $cfg = null)
     {
         $this->categories = $categories ?? new CategoryModel();
-        $this->msg        = ($cfg ?? config('Master'))->messages;
+        $this->msg        = array_merge(self::DEFAULTS, ($cfg ?? config('Master'))->messages ?? []);
     }
 
     /**
-     * Daftar halaman ini; $search = kata kunci nama (boleh kosong).
-     * 'search' pada hasil adalah kata kunci yang sudah dibersihkan, dipakai lagi oleh view & redirect.
+     * Daftar halaman ini; $search = kata kunci kode/nama/deskripsi (boleh kosong).
      *
      * @return array{rows: array, pager: mixed, search: string}
      */
@@ -38,12 +60,10 @@ class CategoryService
         return ['rows' => $rows, 'pager' => $this->categories->pager, 'search' => $search];
     }
 
-    /** Kata kunci pencarian: ringkas spasi, maksimal 100 karakter (sama dengan maxlength di form). */
+    /** Kata kunci pencarian: karakter terlarang dibuang, spasi dirapikan, maksimal 100 karakter. */
     public static function cleanSearch(mixed $q): string
     {
-        $q = trim((string) preg_replace('/\s+/u', ' ', is_string($q) ? $q : ''));
-
-        return mb_substr($q, 0, 100);
+        return InputGuard::cleanSearch($q);
     }
 
     public function find(int $id): ?array
@@ -54,51 +74,44 @@ class CategoryService
     /** Tambah kategori (UC-03 langkah 3-6). */
     public function create(array $input): array
     {
-        $name  = self::cleanName($input['name'] ?? '');
-        $error = self::validateName($name, $this->msg);
-
-        if ($error === null && $this->categories->nameExists($name)) {
-            $error = $this->msg['category_name_taken'];                       // VR-20
-        }
-        if ($error !== null) {
-            return $this->invalid($error);
+        $in     = self::clean($input);
+        $errors = $this->validate($in, null);
+        if ($errors !== []) {
+            return $this->invalid($errors);
         }
 
         try {
-            $saved = $this->categories->insertCategory($name);
+            $saved = $this->categories->insertCategory($in);
         } catch (DatabaseException $e) {
-            // Dua Admin menyimpan nama sama bersamaan: pemeriksaan di atas lolos, constraint UNIQUE menolak
-            return $this->afterWriteFailure($name, null, $e);
+            // Dua Admin menyimpan nilai sama bersamaan: pemeriksaan di atas lolos, UNIQUE di database menolak
+            return $this->afterWriteFailure($in, null, $e);
         }
 
-        if (! $saved) {
-            return $this->afterWriteFailure($name, null);
-        }
-
-        return $this->success('category_created');
+        return $saved ? $this->success('category_created') : $this->afterWriteFailure($in, null);
     }
 
-    /** Ubah nama kategori (UC-03 langkah 7-8). */
+    /** Ubah kategori (UC-03 langkah 7-8). Kode terkunci bila sudah dipakai produk (kode produk mengikutinya). */
     public function update(int $id, array $input): array
     {
-        if ($this->categories->findById($id) === null) {
+        $current = $this->categories->findById($id);
+        if ($current === null) {
             return $this->failure('not_found', 'not_found');                  // A5
         }
 
-        $name  = self::cleanName($input['name'] ?? '');
-        $error = self::validateName($name, $this->msg);
-
-        if ($error === null && $this->categories->nameExists($name, $id)) {
-            $error = $this->msg['category_name_taken'];                       // VR-20, nama sendiri dikecualikan
+        $in = self::clean($input);
+        if ($current['product_count'] > 0) {
+            $in['code'] = $current['code'];                                   // abaikan kode dari browser
         }
-        if ($error !== null) {
-            return $this->invalid($error);
+
+        $errors = $this->validate($in, $id);
+        if ($errors !== []) {
+            return $this->invalid($errors);
         }
 
         try {
-            $affected = $this->categories->updateName($id, $name);
+            $affected = $this->categories->updateCategory($id, $in);
         } catch (DatabaseException $e) {
-            return $this->afterWriteFailure($name, $id, $e);
+            return $this->afterWriteFailure($in, $id, $e);
         }
 
         // 0 baris terubah: kategori dihapus Admin lain di sela proses
@@ -118,8 +131,7 @@ class CategoryService
         try {
             $deleted = $this->categories->deleteById($id);
         } catch (DatabaseException $e) {
-            // Foreign key RESTRICT adalah pengaman terakhir: produk baru memakai kategori ini
-            // tepat di antara pemeriksaan dan penghapusan.
+            // Foreign key RESTRICT adalah pengaman terakhir
             log_message('warning', 'Hapus kategori ditolak database: ' . $e->getMessage());
 
             return $this->categories->productCount($id) > 0 ? $this->inUse() : $this->failure('save_failed');
@@ -134,30 +146,85 @@ class CategoryService
             : ($this->categories->productCount($id) > 0 ? $this->inUse() : $this->failure('save_failed'));
     }
 
-    /** VR-19 + batas panjang kolom. Mengembalikan pesan, atau null bila valid. (Murni, mudah diuji.) */
-    public static function validateName(string $name, array $msg): ?string
+    /**
+     * Validasi format (murni, tanpa database, mudah diuji).
+     *
+     * @return array<string,string> field => pesan
+     */
+    public static function validateFields(array $in, array $msg): array
     {
-        if ($name === '') {
-            return $msg['category_name_required'];                            // VR-19
-        }
-        if (mb_strlen($name) > 100) {
-            return $msg['category_name_max'];
+        $e = [];
+
+        if ($in['code'] === '') {
+            $e['code'] = $msg['category_code_required'];
+        } elseif (mb_strlen($in['code']) > 10) {
+            $e['code'] = $msg['category_code_max'];
+        } elseif (! preg_match('/^[A-Z0-9]+$/', $in['code'])) {
+            $e['code'] = $msg['category_code_format'];                        // juga menolak spasi & tanda kutip
         }
 
-        return null;
+        if ($in['name'] === '') {
+            $e['name'] = $msg['category_name_required'];                      // VR-19
+        } elseif (mb_strlen($in['name']) > 100) {
+            $e['name'] = $msg['category_name_max'];
+        } elseif (InputGuard::hasForbidden($in['name'])) {
+            $e['name'] = InputGuard::MESSAGE;
+        }
+
+        if ($in['description'] === '') {
+            $e['description'] = $msg['category_description_required'];
+        } elseif (mb_strlen($in['description']) > 255) {
+            $e['description'] = $msg['category_description_max'];
+        } elseif (InputGuard::hasForbidden($in['description'])) {
+            $e['description'] = InputGuard::MESSAGE;
+        }
+
+        return $e;
     }
 
-    /** Buang spasi di tepi dan ringkas spasi ganda ("Memory  RAM" menjadi "Memory RAM"). */
-    public static function cleanName(mixed $name): string
+    /** Format + keunikan (keunikan hanya dicek untuk field yang formatnya sudah benar). VR-20. */
+    private function validate(array $in, ?int $exceptId): array
     {
-        return trim((string) preg_replace('/\s+/u', ' ', (string) $name));
+        $errors = self::validateFields($in, $this->msg);
+
+        if (! isset($errors['code']) && $this->categories->codeExists($in['code'], $exceptId)) {
+            $errors['code'] = $this->msg['category_code_taken'];
+        }
+        if (! isset($errors['name']) && $this->categories->nameExists($in['name'], $exceptId)) {
+            $errors['name'] = $this->msg['category_name_taken'];
+        }
+        if (! isset($errors['description']) && $this->categories->descriptionExists($in['description'], $exceptId)) {
+            $errors['description'] = $this->msg['category_description_taken'];
+        }
+
+        return $errors;
     }
 
-    /** Penulisan gagal: pastikan dulu apakah penyebabnya nama kembar, kalau bukan baru dianggap kesalahan sistem (A7). */
-    private function afterWriteFailure(string $name, ?int $exceptId, ?\Throwable $e = null): array
+    /** Kode dijadikan huruf kapital tanpa spasi; nama & deskripsi: spasi ganda diringkas. */
+    public static function clean(array $input): array
     {
-        if ($this->categories->nameExists($name, $exceptId)) {
-            return $this->invalid($this->msg['category_name_taken']);
+        return [
+            'code'        => mb_strtoupper(InputGuard::trimAll((string) ($input['code'] ?? ''))),
+            'name'        => InputGuard::squish((string) ($input['name'] ?? '')),
+            'description' => InputGuard::squish((string) ($input['description'] ?? '')),
+        ];
+    }
+
+    /** Penulisan gagal: pastikan dulu apakah penyebabnya nilai kembar, kalau bukan baru dianggap kesalahan sistem (A7). */
+    private function afterWriteFailure(array $in, ?int $exceptId, ?\Throwable $e = null): array
+    {
+        $errors = [];
+        if ($this->categories->codeExists($in['code'], $exceptId)) {
+            $errors['code'] = $this->msg['category_code_taken'];
+        }
+        if ($this->categories->nameExists($in['name'], $exceptId)) {
+            $errors['name'] = $this->msg['category_name_taken'];
+        }
+        if ($this->categories->descriptionExists($in['description'], $exceptId)) {
+            $errors['description'] = $this->msg['category_description_taken'];
+        }
+        if ($errors !== []) {
+            return $this->invalid($errors);
         }
         if ($e !== null) {
             log_message('error', 'Gagal menyimpan kategori: ' . $e->getMessage());
@@ -181,8 +248,8 @@ class CategoryService
         return ['ok' => false, 'code' => $code, 'errors' => [], 'message' => $this->msg[$key]];
     }
 
-    private function invalid(string $nameError): array
+    private function invalid(array $errors): array
     {
-        return ['ok' => false, 'code' => 'invalid', 'errors' => ['name' => $nameError], 'message' => ''];
+        return ['ok' => false, 'code' => 'invalid', 'errors' => $errors, 'message' => ''];
     }
 }

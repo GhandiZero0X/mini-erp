@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Libraries\InputGuard;
 use App\Models\SupplierModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Config\Master as MasterConfig;
@@ -57,9 +58,7 @@ class SupplierService
     /** Kata kunci pencarian: ringkas spasi, maksimal 100 karakter (sama dengan maxlength di form). */
     public static function cleanSearch(mixed $q): string
     {
-        $q = trim((string) preg_replace('/\s+/u', ' ', is_string($q) ? $q : ''));
-
-        return mb_substr($q, 0, 100);
+        return InputGuard::cleanSearch($q);
     }
 
     public function find(int $id): ?array
@@ -144,10 +143,16 @@ class SupplierService
             $e['name'] = $msg['supplier_name_required'];                         // VR-22
         } elseif (mb_strlen($in['name']) > 150) {
             $e['name'] = $msg['supplier_name_max'];
+        } elseif (InputGuard::hasForbidden($in['name'])) {
+            $e['name'] = InputGuard::MESSAGE;
         }
 
-        if ($in['address'] !== null && mb_strlen($in['address']) > 500) {
-            $e['address'] = $msg['supplier_address_max'];
+        if ($in['address'] !== null) {
+            if (mb_strlen($in['address']) > 500) {
+                $e['address'] = $msg['supplier_address_max'];
+            } elseif (InputGuard::hasForbidden($in['address'], true)) {
+                $e['address'] = InputGuard::MESSAGE;
+            }
         }
 
         if ($in['phone'] !== null && ! self::isValidPhone($in['phone'])) {
@@ -175,20 +180,23 @@ class SupplierService
     /** VR-24: format email valid; panjang muat di kolom varchar(100). */
     public static function isValidEmail(string $v): bool
     {
-        return mb_strlen($v) <= 100 && filter_var($v, FILTER_VALIDATE_EMAIL) !== false;
+        return mb_strlen($v) <= 100
+            && ! InputGuard::hasForbidden($v)
+            && ! InputGuard::hasSpace($v)
+            && filter_var($v, FILTER_VALIDATE_EMAIL) !== false;
     }
 
     /** Samakan tipe & buang spasi di tepi. Kolom opsional yang kosong menjadi null (disimpan NULL). */
     public static function clean(array $input): array
     {
         $opt = static function (mixed $v): ?string {
-            $v = trim((string) $v);
+            $v = InputGuard::squishLines((string) $v);
 
             return $v === '' ? null : $v;
         };
 
         return [
-            'name'    => trim((string) preg_replace('/\s+/u', ' ', (string) ($input['name'] ?? ''))),
+            'name'    => InputGuard::squish((string) ($input['name'] ?? '')),
             'address' => $opt($input['address'] ?? ''),
             'phone'   => $opt($input['phone'] ?? ''),
             'email'   => $opt($input['email'] ?? ''),

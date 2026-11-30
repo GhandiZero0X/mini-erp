@@ -12,8 +12,9 @@ $category = $category ?? null;
 $old      = $old ?? [];
 $errors   = $errors ?? [];
 $isEdit   = $category !== null;
-$value    = $old['name'] ?? ($category['name'] ?? '');
-$invalid  = isset($errors['name']) ? ' is-invalid' : '';
+$fv         = static fn (string $f): string => (string) ($old[$f] ?? ($category[$f] ?? ''));
+$inv        = static fn (string $f): string => isset($errors[$f]) ? ' is-invalid' : '';
+$codeLocked = $isEdit && (int) ($category['product_count'] ?? 0) > 0; // kode dikunci bila sudah dipakai produk
 ?>
 <?= $this->extend('layouts/main') ?>
 
@@ -138,6 +139,22 @@ $invalid  = isset($errors['name']) ? ' is-invalid' : '';
     color: #b45309;
 }
 
+.cat-code-input {
+    text-transform: uppercase;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: .05em;
+}
+
+.cat-code-badge {
+    display: inline-block;
+    padding: .05rem .5rem;
+    border-radius: 7px;
+    background: #eef0ff;
+    color: #4338ca;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 700;
+}
+
 /* Pratinjau */
 .cat-side-title {
     font-size: .72rem;
@@ -248,18 +265,50 @@ $invalid  = isset($errors['name']) ? ' is-invalid' : '';
                 <?= csrf_field() ?>
 
                 <div class="mb-4">
+                    <label for="code" class="cat-field-label">Kode Kategori</label>
+                    <div class="cat-input-wrap">
+                        <i class="bi bi-upc" aria-hidden="true"></i>
+                        <input type="text" class="form-control form-control-lg cat-code-input<?= $inv('code') ?>"
+                            id="code" name="code" maxlength="10" value="<?= esc($fv('code'), 'attr') ?>"
+                            placeholder="Contoh: CPU" aria-describedby="codeHelp"
+                            <?= $codeLocked ? 'disabled' : 'autofocus' ?>>
+                        <div class="invalid-feedback"><?= esc($errors['code'] ?? '') ?></div>
+                    </div>
+                    <div id="codeHelp" class="cat-help">
+                        <span><?= $codeLocked
+                            ? 'Kode tidak dapat diubah karena sudah dipakai produk.'
+                            : 'Huruf dan angka saja, tanpa spasi, maks. 10. Menjadi awalan kode produk (CPU-001).' ?></span>
+                    </div>
+                </div>
+
+                <div class="mb-4">
                     <label for="name" class="cat-field-label">Nama Kategori</label>
                     <div class="cat-input-wrap">
                         <i class="bi bi-tag" aria-hidden="true"></i>
-                        <input type="text" class="form-control form-control-lg<?= $invalid ?>" id="name" name="name"
-                            maxlength="100" value="<?= esc($value, 'attr') ?>" aria-describedby="nameHelp"
-                            placeholder="Contoh: System Cooler" autofocus>
+                        <input type="text" class="form-control form-control-lg<?= $inv('name') ?>" id="name" name="name"
+                            maxlength="100" value="<?= esc($fv('name'), 'attr') ?>" aria-describedby="nameHelp"
+                            placeholder="Contoh: Processor" <?= $codeLocked ? 'autofocus' : '' ?>>
                         <div class="invalid-feedback"><?= esc($errors['name'] ?? '') ?></div>
                     </div>
-
                     <div id="nameHelp" class="cat-help">
                         <span>Nama harus unik, belum dipakai kategori lain.</span>
                         <span class="cat-count"><span id="nameCount">0</span>/100</span>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="description" class="cat-field-label">Deskripsi</label>
+                    <div class="cat-input-wrap">
+                        <i class="bi bi-card-text" aria-hidden="true"></i>
+                        <input type="text" class="form-control form-control-lg<?= $inv('description') ?>"
+                            id="description" name="description" maxlength="255"
+                            value="<?= esc($fv('description'), 'attr') ?>" aria-describedby="descHelp"
+                            placeholder="Contoh: Prosesor untuk komputer desktop dan laptop">
+                        <div class="invalid-feedback"><?= esc($errors['description'] ?? '') ?></div>
+                    </div>
+                    <div id="descHelp" class="cat-help">
+                        <span>Deskripsi harus unik, tidak sama dengan kategori lain.</span>
+                        <span class="cat-count"><span id="descCount">0</span>/255</span>
                     </div>
                 </div>
 
@@ -281,7 +330,8 @@ $invalid  = isset($errors['name']) ? ' is-invalid' : '';
                 <span class="cat-ico" id="prevIco" aria-hidden="true">?</span>
                 <div class="min-w-0">
                     <div class="cat-preview-name is-empty" id="prevName">Nama kategori</div>
-                    <small>Begini tampilannya di daftar</small>
+                    <small id="prevDesc">Deskripsi kategori</small>
+                    <small>Contoh kode produk: <b class="cat-code-badge" id="prevProd">XXX-001</b></small>
                 </div>
             </div>
 
@@ -293,6 +343,8 @@ $invalid  = isset($errors['name']) ? ' is-invalid' : '';
                         laporan tidak membingungkan.</span></li>
                 <li><i class="bi bi-check2-circle"></i><span>Kategori yang sudah dipakai produk tidak bisa dihapus,
                         tetapi namanya tetap bisa diubah.</span></li>
+                <li><i class="bi bi-check2-circle"></i><span>Kode kategori menjadi awalan kode produk otomatis, misalnya
+                        CPU menghasilkan CPU-001, CPU-002, dan seterusnya.</span></li>
             </ul>
 
             <?php if ($isEdit): ?>
@@ -305,29 +357,49 @@ $invalid  = isset($errors['name']) ? ' is-invalid' : '';
 <script>
 (function() {
     'use strict';
-    var input = document.getElementById('name');
-    var count = document.getElementById('nameCount');
-    var countWrap = count.parentNode;
+    var codeEl = document.getElementById('code');
+    var nameEl = document.getElementById('name');
+    var descEl = document.getElementById('description');
+    var nameCount = document.getElementById('nameCount');
+    var descCount = document.getElementById('descCount');
     var prevName = document.getElementById('prevName');
+    var prevDesc = document.getElementById('prevDesc');
+    var prevProd = document.getElementById('prevProd');
     var prevIco = document.getElementById('prevIco');
     var form = document.getElementById('catForm');
     var btn = document.getElementById('catSubmit');
 
     function update() {
-        var v = input.value.trim();
-        count.textContent = input.value.length;
-        countWrap.classList.toggle('is-near', input.value.length >= 90);
-        prevName.textContent = v || 'Nama kategori';
-        prevName.classList.toggle('is-empty', v === '');
-        prevIco.textContent = v ? v.charAt(0).toUpperCase() : '?';
+        var n = nameEl.value.trim();
+        var d = descEl.value.trim();
+        var c = codeEl.value.trim();
+        nameCount.textContent = nameEl.value.length;
+        descCount.textContent = descEl.value.length;
+        nameCount.parentNode.classList.toggle('is-near', nameEl.value.length >= 90);
+        descCount.parentNode.classList.toggle('is-near', descEl.value.length >= 230);
+        prevName.textContent = n || 'Nama kategori';
+        prevName.classList.toggle('is-empty', n === '');
+        prevDesc.textContent = d || 'Deskripsi kategori';
+        prevProd.textContent = (c || 'XXX') + '-001';
+        prevIco.textContent = n ? n.charAt(0).toUpperCase() : '?';
     }
-    input.addEventListener('input', function() {
-        update();
-        input.classList.remove('is-invalid'); // kesalahan dari server hilang saat pengguna mengetik ulang
+
+    // Kode: otomatis huruf kapital, hanya huruf & angka (tanpa spasi/tanda kutip)
+    codeEl.addEventListener('input', function() {
+        var v = codeEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (v !== codeEl.value) codeEl.value = v;
+    });
+
+    [codeEl, nameEl, descEl].forEach(function(el) {
+        el.addEventListener('input', function() {
+            update();
+            el.classList.remove(
+            'is-invalid'); // kesalahan dari server hilang saat pengguna mengetik ulang
+        });
     });
     update();
 
-    // Cegah klik ganda: nama kategori unik, simpan kedua akan gagal
+    // Cegah klik ganda: kode, nama, dan deskripsi unik, simpan kedua akan gagal
     form.addEventListener('submit', function() {
         btn.disabled = true;
         btn.textContent = 'Menyimpan...';

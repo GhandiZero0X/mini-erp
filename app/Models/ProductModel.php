@@ -69,11 +69,51 @@ class ProductModel extends Model
         return $row;
     }
 
+    /**
+     * Opsi kategori untuk form produk: id, name, code, dan next_code (pratinjau kode produk berikutnya,
+     * mis. CPU-003). Kode final tetap dibuat di insertProduct() agar aman saat dua Admin menyimpan bersamaan.
+     */
     public function categoryOptions(): array
     {
-        return $this->db->table('categories')->select('id, name')
-            ->orderBy('lower(name)', 'ASC', false)->orderBy('id', 'ASC')
-            ->get()->getResultArray();
+        $rows = $this->db->query(<<<'SQL'
+            SELECT c.id, c.name, c.code,
+                   COALESCE((
+                       SELECT MAX(substring(upper(p.code) from ('^' || c.code || '-([0-9]{1,9})$'))::int)
+                       FROM products p
+                       WHERE upper(p.code) ~ ('^' || c.code || '-[0-9]{1,9}$')
+                   ), 0) + 1 AS next_number
+            FROM categories c
+            ORDER BY lower(c.name) ASC, c.id ASC
+SQL)->getResultArray();
+
+        foreach ($rows as &$r) {
+            $r['id']        = (int) $r['id'];
+            $r['next_code'] = self::formatCode($r['code'], (int) $r['next_number']);
+            unset($r['next_number']);
+        }
+
+        return $rows;
+    }
+
+    /** Format kode produk: AWALAN-001 (3 digit, otomatis melebar bila lebih dari 999). */
+    public static function formatCode(string $prefix, int $number): string
+    {
+        return $prefix . '-' . str_pad((string) $number, 3, '0', STR_PAD_LEFT);
+    }
+
+    /** Kode produk berikutnya untuk awalan kategori (nomor tertinggi yang ada + 1, lintas semua produk). */
+    private function nextCode(string $prefix): string
+    {
+        $prefix  = strtoupper($prefix);
+        $pattern = '^' . $prefix . '-([0-9]{1,9})$';
+
+        $row = $this->db->query(
+            'SELECT COALESCE(MAX(substring(upper(code) from ?)::int), 0) AS n
+             FROM products WHERE upper(code) ~ ?',
+            [$pattern, $pattern]
+        )->getRowArray();
+
+        return self::formatCode($prefix, ((int) ($row['n'] ?? 0)) + 1);
     }
 
     public function unitOptions(): array
@@ -121,24 +161,37 @@ class ProductModel extends Model
 
     /**
      * Simpan produk baru + baris stok awal 0 dalam satu transaction.
+     * Kode dibuat di sini: awalan = kode kategori, nomor = urutan berikutnya (CPU-001, CPU-002, ...).
+     * Baris kategori dikunci (FOR UPDATE) agar dua penyimpanan bersamaan tidak menghasilkan kode kembar.
      *
      * @param array{
-     *   code:string, name:string, unit_id:int, purchase_price:string,
+     *   name:string, unit_id:int, purchase_price:string,
      *   selling_price:string, category_id:int, min_stock:int, max_stock:?int
-     * } $d
+     * } $d   (kunci 'code', bila ada, diabaikan)
+     * @return int id produk baru
      */
     public function insertProduct(array $d): int
     {
         $this->db->transBegin();
         try {
+            $cat = $this->db->query(
+                'SELECT code FROM categories WHERE id = ? FOR UPDATE',
+                [$d['category_id']]
+            )->getRowArray();
+            if (! $cat) {
+                throw new \CodeIgniter\Database\Exceptions\DatabaseException('Kategori tidak ditemukan.');
+            }
+
+            $code = $this->nextCode((string) $cat['code']);
+
             $row = $this->db->query(
                 'INSERT INTO products
                     (code, name, unit_id, purchase_price, selling_price, category_id, min_stock, max_stock)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
                 [
-                    $d['code'], $d['name'], $d['unit_id'],
+                    $code, $d['name'], $d['unit_id'],
                     $d['purchase_price'], $d['selling_price'], $d['category_id'],
-                    $d['min_stock'], $d['max_stock'],                   // ← BARU
+                    $d['min_stock'], $d['max_stock'],
                 ]
             )->getRowArray();
 

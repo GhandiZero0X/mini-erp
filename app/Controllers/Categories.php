@@ -62,7 +62,7 @@ class Categories extends BaseController
     /** POST /categories */
     public function create()
     {
-        $input  = $this->request->getPost(['name']);
+        $input  = $this->request->getPost(['code', 'name', 'description']);
         $result = $this->service()->create($input);
 
         if (! $result['ok']) {
@@ -92,7 +92,7 @@ class Categories extends BaseController
     /** POST /categories/{id} */
     public function update(int $id)
     {
-        $input  = $this->request->getPost(['name']);
+        $input  = $this->request->getPost(['code', 'name', 'description']);
         $result = $this->service()->update($id, $input);
 
         if ($result['code'] === 'not_found') {

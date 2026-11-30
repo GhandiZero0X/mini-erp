@@ -9,7 +9,7 @@ $perPage = $pager ? ((int) $pager->getPerPage() ?: 10) : 10;
 $page    = $pager ? $pager->getCurrentPage() : 1;
 $offset  = ($page - 1) * $perPage;
 $total   = max($pager ? (int) $pager->getTotal() : 0, $offset + count($rows));
-$colspan = $canWrite ? 4 : 3;
+$colspan = $canWrite ? 6 : 5;
 ?>
 <?= $this->extend('layouts/main') ?>
 
@@ -163,6 +163,26 @@ $colspan = $canWrite ? 4 : 3;
     font-size: .82rem;
     font-weight: 700;
     border: 1px solid var(--app-line);
+}
+
+.cat-code {
+    display: inline-block;
+    min-width: 54px;
+    padding: .25rem .7rem;
+    border-radius: 8px;
+    background: #eef0ff;
+    color: #4338ca;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .82rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-align: center;
+}
+
+.cat-desc {
+    color: var(--app-muted);
+    font-size: .86rem;
+    overflow-wrap: anywhere;
 }
 
 /* Tombol aksi berikon */
@@ -341,8 +361,9 @@ $colspan = $canWrite ? 4 : 3;
         <form method="get" action="<?= site_url('categories') ?>" class="cat-search">
             <label class="cat-search-field mb-0">
                 <i class="bi bi-search"></i>
-                <input type="search" name="q" class="form-control" maxlength="100" placeholder="Cari nama kategori"
-                    value="<?= esc($search, 'attr') ?>" aria-label="Cari nama kategori" autocomplete="off">
+                <input type="search" name="q" class="form-control" maxlength="100"
+                    placeholder="Cari kode, nama, atau deskripsi" value="<?= esc($search, 'attr') ?>"
+                    aria-label="Cari kode, nama, atau deskripsi" autocomplete="off">
             </label>
             <button type="submit" class="btn btn-primary px-3">Cari</button>
             <?php if ($search !== ''): ?>
@@ -366,7 +387,9 @@ $colspan = $canWrite ? 4 : 3;
             <thead>
                 <tr>
                     <th style="width: 70px;" class="text-center">No</th>
+                    <th style="width: 130px;">Kode</th>
                     <th>Nama Kategori</th>
+                    <th>Deskripsi</th>
                     <th class="text-center" style="width: 160px;">Jumlah Produk</th>
                     <?php if ($canWrite): ?>
                     <th class="text-end" style="width: 110px;">Aksi</th>
@@ -408,9 +431,11 @@ $colspan = $canWrite ? 4 : 3;
                         $no++; ?>
                 <tr>
                     <td class="text-center text-muted fw-medium"><?= $no ?></td>
+                    <td data-th="Kode"><span class="cat-code"><?= esc($row['code']) ?></span></td>
                     <td>
                         <div class="cat-name"><?= esc($row['name']) ?></div>
                     </td>
+                    <td data-th="Deskripsi"><span class="cat-desc"><?= esc($row['description']) ?></span></td>
                     <td class="text-center" data-th="Jumlah Produk">
                         <span class="cat-badge">
                             <i class="bi bi-box-seam"></i> <?= (int) $row['product_count'] ?> Item
@@ -426,7 +451,7 @@ $colspan = $canWrite ? 4 : 3;
                             data-bs-target="#deleteCategoryModal" title="Hapus kategori"
                             aria-label="Hapus <?= esc($row['name'], 'attr') ?>"
                             data-action="<?= esc(site_url('categories/' . $row['id'] . '/delete'), 'attr') ?>"
-                            data-label="<?= esc($row['name'], 'attr') ?>">
+                            data-label="<?= esc($row['code'] . ' - ' . $row['name'], 'attr') ?>">
                             <i class="bi bi-trash3"></i>
                         </button>
                     </td>

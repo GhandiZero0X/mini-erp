@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Libraries\InputGuard;
 use App\Models\ProductModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Config\Master as MasterConfig;
@@ -45,7 +46,8 @@ class ProductService
 
     public function listPage(string $search = ''): array
     {
-        $rows = $this->products->listPage($search, 10);
+        $search = InputGuard::cleanSearch($search);
+        $rows   = $this->products->listPage($search, 10);
 
         return ['rows' => $rows, 'pager' => $this->products->pager];
     }
@@ -71,6 +73,7 @@ class ProductService
         return $this->products->unitOptions();
     }
 
+    /** Tambah produk. Kode TIDAK diinput: dibuat otomatis dari kode kategori + nomor urut oleh ProductModel. */
     public function create(array $input): array
     {
         $in     = self::clean($input);
@@ -81,9 +84,6 @@ class ProductService
         }
         if (! isset($errors['unit_id']) && ! $this->products->unitExists($in['unit_id'])) {
             $errors['unit_id'] = $this->msg['product_unit_invalid'];
-        }
-        if (! isset($errors['code']) && $this->products->codeExists($in['code'])) {
-            $errors['code'] = $this->msg['product_code_taken'];
         }
         if ($errors !== []) {
             return $this->invalid($errors);
@@ -98,6 +98,7 @@ class ProductService
         return $this->success('product_created');
     }
 
+    /** Ubah produk. Kode dan kategori terkunci: kode otomatis mengikuti kategori saat produk dibuat. */
     public function update(int $id, array $input): array
     {
         $current = $this->products->findById($id);
@@ -105,37 +106,19 @@ class ProductService
             return $this->failure('not_found', 'not_found');
         }
 
-        $in     = self::clean($input);
-        $errors = self::validateFields($in, $this->msg);
+        $in                = self::clean($input);
+        $in['category_id'] = (int) $current['category_id'];                  // abaikan kategori dari browser
 
-        if (! isset($errors['category_id']) && ! $this->products->categoryExists($in['category_id'])) {
-            $errors['category_id'] = $this->msg['product_category_invalid'];
-        }
+        $errors = self::validateFields($in, $this->msg);
         if (! isset($errors['unit_id']) && ! $this->products->unitExists($in['unit_id'])) {
             $errors['unit_id'] = $this->msg['product_unit_invalid'];
-        }
-
-        $warning    = '';
-        $changeCode = $in['code'] !== $current['code'];
-        if (! isset($errors['code']) && $changeCode) {
-            if ($this->products->isUsed($id)) {
-                $changeCode = false;
-                $warning    = $this->msg['product_code_locked'];
-            } elseif ($this->products->codeExists($in['code'], $id)) {
-                $errors['code'] = $this->msg['product_code_taken'];
-            }
         }
         if ($errors !== []) {
             return $this->invalid($errors);
         }
 
-        $data = $this->payload($in);
-        if (! $changeCode) {
-            unset($data['code']);
-        }
-
         try {
-            $affected = $this->products->updateProduct($id, $data);
+            $affected = $this->products->updateProduct($id, $this->payload($in));
         } catch (DatabaseException $e) {
             return $this->afterWriteFailure($in, $id, $e);
         }
@@ -144,10 +127,7 @@ class ProductService
             return $this->failure('not_found', 'not_found');
         }
 
-        $r            = $this->success('product_updated');
-        $r['warning'] = $warning;
-
-        return $r;
+        return $this->success('product_updated');
     }
 
     public function delete(int $id): array
@@ -175,16 +155,12 @@ class ProductService
     {
         $e = [];
 
-        if ($in['code'] === '') {
-            $e['code'] = $msg['product_code_required'];
-        } elseif (mb_strlen($in['code']) > 30) {
-            $e['code'] = $msg['product_code_max'];
-        }
-
         if ($in['name'] === '') {
             $e['name'] = $msg['product_name_required'];
         } elseif (mb_strlen($in['name']) > 150) {
             $e['name'] = $msg['product_name_max'];
+        } elseif (InputGuard::hasForbidden($in['name'])) {
+            $e['name'] = InputGuard::MESSAGE;
         }
 
         if ($in['unit_id'] <= 0) {
@@ -228,8 +204,7 @@ class ProductService
     public static function clean(array $input): array
     {
         return [
-            'code'           => trim((string) ($input['code'] ?? '')),
-            'name'           => trim((string) preg_replace('/\s+/u', ' ', (string) ($input['name'] ?? ''))),
+            'name'           => InputGuard::squish((string) ($input['name'] ?? '')),
             'unit_id'        => (int) ($input['unit_id'] ?? 0),
             'purchase_price' => trim((string) ($input['purchase_price'] ?? '')),
             'selling_price'  => trim((string) ($input['selling_price'] ?? '')),
@@ -243,7 +218,6 @@ class ProductService
     private function payload(array $in): array
     {
         return [
-            'code'           => $in['code'],
             'name'           => $in['name'],
             'unit_id'        => $in['unit_id'],
             'purchase_price' => $in['purchase_price'],
@@ -256,9 +230,6 @@ class ProductService
 
     private function afterWriteFailure(array $in, ?int $exceptId, \Throwable $e): array
     {
-        if ($this->products->codeExists($in['code'], $exceptId)) {
-            return $this->invalid(['code' => $this->msg['product_code_taken']]);
-        }
         if (! $this->products->categoryExists($in['category_id'])) {
             return $this->invalid(['category_id' => $this->msg['product_category_invalid']]);
         }

@@ -7,7 +7,7 @@
 $this->extend('layouts/main');
 
 $isEdit = $product !== null;
-$locked = $isEdit && !empty($product['code_locked']);
+$locked = $isEdit; // kode & kategori terkunci saat ubah (kode otomatis mengikuti kategori)
 
 $val = static function (string $key) use ($old, $product): string {
     if (array_key_exists($key, $old)) {
@@ -24,7 +24,7 @@ $val = static function (string $key) use ($old, $product): string {
 $err = static fn(string $f): string => isset($errors[$f]) ? '<div class="invalid-feedback d-block">' . esc($errors[$f]) . '</div>' : '';
 $cls = static fn(string $f): string => isset($errors[$f]) ? ' is-invalid' : '';
 
-$selectedCategory = (int) $val('category_id');
+$selectedCategory = $isEdit ? (int) ($product['category_id'] ?? 0) : (int) $val('category_id');
 $selectedUnit = (int) $val('unit_id');
 $cannotSave = ($categories === [] || $units === []);
 ?>
@@ -313,17 +313,20 @@ $cannotSave = ($categories === [] || $units === []);
 
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label for="code" class="form-label">Kode <span class="text-danger">*</span></label>
+                    <label for="code" class="form-label">Kode</label>
                     <div class="input-group">
-                        <span class="input-group-text"><i class="bi <?= $locked ? 'bi-lock' : 'bi-hash' ?>"></i></span>
-                        <input type="text" id="code" name="code" maxlength="30" autocomplete="off"
-                            class="form-control prd-code-input<?= $cls('code') ?>"
-                            value="<?= esc($val('code'), 'attr') ?>" <?= $locked ? 'readonly' : 'autofocus' ?>>
+                        <span class="input-group-text"><i class="bi <?= $locked ? 'bi-lock' : 'bi-magic' ?>"></i></span>
+                        <?php /* tanpa atribut name: kode tidak dikirim, dibuat server saat menyimpan */ ?>
+                        <input type="text" id="code" maxlength="30" autocomplete="off" readonly
+                            class="form-control prd-code-input"
+                            value="<?= $locked ? esc((string) ($product['code'] ?? ''), 'attr') : '' ?>"
+                            placeholder="Otomatis setelah memilih kategori">
                     </div>
-                    <?= $err('code') ?>
-                    <?php if ($locked): ?>
-                    <div class="form-text">Kode tidak dapat diubah karena produk sudah digunakan pada transaksi.</div>
-                    <?php endif; ?>
+                    <div class="form-text">
+                        <?= $locked
+                            ? 'Kode dibuat otomatis dan tidak dapat diubah.'
+                            : 'Dibuat otomatis dari kode kategori. Nomor final ditetapkan saat disimpan.' ?>
+                    </div>
                 </div>
 
                 <div class="col-md-8">
@@ -361,16 +364,20 @@ $cannotSave = ($categories === [] || $units === []);
                 </div>
                 <div class="col-md-6">
                     <label for="category_id" class="form-label">Kategori <span class="text-danger">*</span></label>
-                    <select id="category_id" name="category_id" class="form-select<?= $cls('category_id') ?>">
+                    <select id="category_id" name="category_id" class="form-select<?= $cls('category_id') ?>"
+                        <?= $locked ? 'disabled' : 'autofocus' ?>>
                         <option value="">- Pilih kategori -</option>
                         <?php foreach ($categories as $c): ?>
-                        <option value="<?= (int) $c['id'] ?>"
+                        <option value="<?= (int) $c['id'] ?>" data-next="<?= esc($c['next_code'], 'attr') ?>"
                             <?= $selectedCategory === (int) $c['id'] ? 'selected' : '' ?>>
-                            <?= esc($c['name']) ?>
+                            <?= esc($c['name']) ?> (<?= esc($c['code']) ?>)
                         </option>
                         <?php endforeach; ?>
                     </select>
                     <?= $err('category_id') ?>
+                    <?php if ($locked): ?>
+                    <div class="form-text">Kategori tidak dapat diubah karena kode produk mengikuti kategori.</div>
+                    <?php endif; ?>
                 </div>
             </div>
         </section>
@@ -519,7 +526,20 @@ $cannotSave = ($categories === [] || $units === []);
     margin();
     stock();
 
-    // Cegah klik ganda: kode produk unik, simpan kedua akan gagal
+    // Kode produk otomatis: pratinjau dari kategori terpilih (kode final dibuat server saat menyimpan)
+    var catEl = document.getElementById('category_id');
+    var codeEl = document.getElementById('code');
+    var CODE_LOCKED = <?= $locked ? 'true' : 'false' ?>;
+
+    function codePreview() {
+        if (CODE_LOCKED || !catEl || !codeEl) return;
+        var opt = catEl.options[catEl.selectedIndex];
+        codeEl.value = (opt && opt.getAttribute('data-next')) ? opt.getAttribute('data-next') : '';
+    }
+    if (catEl) catEl.addEventListener('change', codePreview);
+    codePreview();
+
+    // Cegah klik ganda: simpan kedua bisa menghasilkan produk ganda
     form.addEventListener('submit', function() {
         btn.disabled = true;
         btn.textContent = 'Menyimpan...';

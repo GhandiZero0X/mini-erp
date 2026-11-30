@@ -17,7 +17,7 @@ class SalesOrderSeeder extends Seeder
             ],
             [
                 'number' => 'SO-202611-0002', 'date' => '2026-11-15', 'customer' => 'CV Cipta Solusi Digital', 'status' => 'Open',
-                'items'  => [['SSD-001', 10, 720000], ['SSD-002', 5, 1300000], ['HDD-001', 8, 770000]],
+                'items'  => [['STG-001', 10, 720000], ['STG-002', 5, 1300000], ['STG-003', 8, 770000]],
             ],
             [
                 'number' => 'SO-202611-0003', 'date' => '2026-11-18', 'customer' => 'PT Mitra Sekolah Teknologi', 'status' => 'Open',
@@ -26,7 +26,7 @@ class SalesOrderSeeder extends Seeder
             [
                 'number' => 'SO-202611-0004', 'date' => '2026-11-19', 'customer' => 'Warnet Bintang Net', 'status' => 'Dibatalkan',
                 'cancelled_date' => '2026-11-20', 'cancel_reason' => 'Pelanggan membatalkan pesanan',
-                'items'  => [['HDD-001', 4, 770000]],
+                'items'  => [['STG-003', 4, 770000]],
             ],
         ];
 

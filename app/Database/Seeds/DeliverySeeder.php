@@ -15,10 +15,10 @@ class DeliverySeeder extends Seeder
             ['number' => 'DL-202611-0001', 'so' => 'SO-202611-0001', 'date' => '2026-11-14', 'items' => [['CPU-001', 3], ['MB-001', 3], ['RAM-001', 6]]],
             ['number' => 'DL-202611-0002', 'so' => 'SO-202611-0001', 'date' => '2026-11-16', 'items' => [['CPU-001', 2], ['MB-001', 2], ['RAM-001', 4]]],
             // SO-0002 baru terkirim sebagian
-            ['number' => 'DL-202611-0003', 'so' => 'SO-202611-0002', 'date' => '2026-11-17', 'items' => [['SSD-001', 6], ['SSD-002', 5]]],
+            ['number' => 'DL-202611-0003', 'so' => 'SO-202611-0002', 'date' => '2026-11-17', 'items' => [['STG-001', 6], ['STG-002', 5]]],
             // Delivery yang dibatalkan: stok keluar lalu dibalik dengan movement pembalik
             [
-                'number' => 'DL-202611-0004', 'so' => 'SO-202611-0002', 'date' => '2026-11-18', 'items' => [['HDD-001', 8]],
+                'number' => 'DL-202611-0004', 'so' => 'SO-202611-0002', 'date' => '2026-11-18', 'items' => [['STG-003', 8]],
                 'cancelled_date' => '2026-11-19', 'cancel_reason' => 'Alamat pengiriman salah, barang dikembalikan ke gudang',
             ],
         ];

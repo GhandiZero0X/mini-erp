@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Libraries\InputGuard;
 use App\Models\RoleModel;
 use App\Models\UserModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
@@ -218,6 +219,8 @@ public function update(int $id, array $input): array
             $e['full_name'] = $msg['name_required'];                       // VR-33
         } elseif (mb_strlen($in['full_name']) > 100) {
             $e['full_name'] = $msg['name_max'];
+        } elseif (InputGuard::hasForbidden($in['full_name'])) {
+            $e['full_name'] = InputGuard::MESSAGE;
         }
 
         if ($needUsername) {
@@ -249,8 +252,8 @@ public function update(int $id, array $input): array
     public static function clean(array $input): array
     {
         return [
-            'full_name' => trim((string) ($input['full_name'] ?? '')),
-            'username' => trim((string) ($input['username'] ?? '')),
+            'full_name' => InputGuard::squish((string) ($input['full_name'] ?? '')),
+            'username' => InputGuard::trimAll((string) ($input['username'] ?? '')),
             'password' => (string) ($input['password'] ?? ''),
             'role_id' => (int) ($input['role_id'] ?? 0),
         ];

@@ -19,7 +19,7 @@ class PurchaseOrderSeeder extends Seeder
             [
                 'number' => 'PO-202611-0002', 'date' => '2026-11-05', 'supplier' => 'PT Datascrip Komponen',
                 'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
-                'items'  => [['SSD-001', 30, 600000], ['SSD-002', 15, 1100000], ['HDD-001', 20, 650000], ['PSU-001', 10, 650000]],
+                'items'  => [['STG-001', 30, 600000], ['STG-002', 15, 1100000], ['STG-003', 20, 650000], ['PSU-001', 10, 650000]],
             ],
             [
                 'number' => 'PO-202611-0003', 'date' => '2026-11-12', 'supplier' => 'CV Mega Komputindo',

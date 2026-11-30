@@ -13,9 +13,9 @@ class Products extends BaseController
 {
     private ?ProductService $service = null;
 
-    // ← tambah min_stock & max_stock supaya ikut ditangkap dari POST
+    // Kode produk TIDAK diinput: dibuat otomatis dari kode kategori + nomor urut (lihat ProductModel::insertProduct)
     private const FIELDS = [
-        'code', 'name', 'unit_id', 'purchase_price', 'selling_price',
+        'name', 'unit_id', 'purchase_price', 'selling_price',
         'category_id', 'min_stock', 'max_stock',
     ];
 

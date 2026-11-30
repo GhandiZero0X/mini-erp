@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Libraries\InputGuard;
 use App\Models\UnitModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Config\Master as MasterConfig;
@@ -139,6 +140,8 @@ class UnitService
             $e['name'] = $msg['unit_name_required'];
         } elseif (mb_strlen($in['name']) > 50) {
             $e['name'] = $msg['unit_name_max'];
+        } elseif (InputGuard::hasForbidden($in['name'])) {
+            $e['name'] = InputGuard::MESSAGE;
         }
 
         return $e;
@@ -163,17 +166,15 @@ class UnitService
     public static function clean(array $input): array
     {
         return [
-            'code' => mb_strtoupper(trim((string) ($input['code'] ?? ''))),
-            'name' => trim((string) preg_replace('/\s+/u', ' ', (string) ($input['name'] ?? ''))),
+            'code' => mb_strtoupper(InputGuard::trimAll((string) ($input['code'] ?? ''))),
+            'name' => InputGuard::squish((string) ($input['name'] ?? '')),
         ];
     }
 
     /** Kata kunci pencarian: ringkas spasi, maksimal 100 karakter (sama dengan maxlength di form). */
     public static function cleanSearch(mixed $q): string
     {
-        $q = trim((string) preg_replace('/\s+/u', ' ', is_string($q) ? $q : ''));
-
-        return mb_substr($q, 0, 100);
+        return InputGuard::cleanSearch($q);
     }
 
     /** Penulisan gagal: pastikan dulu apakah penyebabnya kode/nama kembar, kalau bukan baru dianggap kesalahan sistem. */

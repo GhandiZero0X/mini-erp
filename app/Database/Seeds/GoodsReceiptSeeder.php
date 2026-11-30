@@ -15,7 +15,7 @@ class GoodsReceiptSeeder extends Seeder
             ['number' => 'GR-202611-0001', 'po' => 'PO-202611-0001', 'date' => '2026-11-04', 'items' => [['CPU-001', 12], ['MB-001', 12], ['RAM-001', 25]]],
             ['number' => 'GR-202611-0002', 'po' => 'PO-202611-0001', 'date' => '2026-11-09', 'items' => [['CPU-001', 8], ['MB-001', 8], ['RAM-001', 15]]],
             // PO-0002 baru diterima sebagian
-            ['number' => 'GR-202611-0003', 'po' => 'PO-202611-0002', 'date' => '2026-11-10', 'items' => [['SSD-001', 20], ['SSD-002', 10], ['HDD-001', 20]]],
+            ['number' => 'GR-202611-0003', 'po' => 'PO-202611-0002', 'date' => '2026-11-10', 'items' => [['STG-001', 20], ['STG-002', 10], ['STG-003', 20]]],
             // GR yang dibatalkan: stok masuk lalu dibalik dengan movement pembalik
             [
                 'number' => 'GR-202611-0004', 'po' => 'PO-202611-0002', 'date' => '2026-11-11', 'items' => [['PSU-001', 5]],

@@ -20,9 +20,9 @@ class ProductSeeder extends Seeder
             ['MB-002',  'MSI B550M PRO-VDH WiFi',               'PCS', 1450000, 1700000, 'Motherboard',   2,  20, 12],
             ['RAM-001', 'Kingston Fury Beast DDR4 8GB 3200',    'PCS', 350000,  420000,  'Memory (RAM)',  5,  50, 40], // near max
             ['RAM-002', 'Corsair Vengeance DDR4 16GB 3200',     'PCS', 700000,  820000,  'Memory (RAM)',  5,  50, 20],
-            ['SSD-001', 'WD Blue SN570 NVMe 500GB',             'PCS', 600000,  720000,  'Storage',       5,  50,  3], // below min
-            ['SSD-002', 'Samsung 980 NVMe 1TB',                 'PCS', 1100000, 1300000, 'Storage',       5,  50, 45], // near max
-            ['HDD-001', 'Seagate Barracuda 1TB 7200RPM',        'PCS', 650000,  770000,  'Storage',       5,  50, 30],
+            ['STG-001', 'WD Blue SN570 NVMe 500GB',             'PCS', 600000,  720000,  'Storage',       5,  50,  3], // below min
+            ['STG-002', 'Samsung 980 NVMe 1TB',                 'PCS', 1100000, 1300000, 'Storage',       5,  50, 45], // near max
+            ['STG-003', 'Seagate Barracuda 1TB 7200RPM',        'PCS', 650000,  770000,  'Storage',       5,  50, 30],
             ['VGA-001', 'ASUS Dual GeForce RTX 3050 8GB',       'PCS', 3200000, 3650000, 'VGA Card',      1,  10, 10], // FULL
             ['PSU-001', 'Corsair CV550 550W 80+ Bronze',        'PCS', 650000,  770000,  'Power Supply',  3,  30, 15],
             ['CS-001',  'Cooler Master MasterBox Q300L',        'PCS', 550000,  650000,  'Casing',        3,  30,  8],
@@ -39,7 +39,7 @@ class ProductSeeder extends Seeder
 
         $categoryMap = [];
         foreach ($this->db->table('categories')->get()->getResultArray() as $c) {
-            $categoryMap[$c['name']] = (int) $c['id'];
+            $categoryMap[$c['name']] = ['id' => (int) $c['id'], 'code' => $c['code']];
         }
 
         $admin = $this->db->table('users')->where('username', 'admin')->get()->getRowArray();
@@ -61,6 +61,11 @@ class ProductSeeder extends Seeder
                 continue;
             }
 
+            // Kode produk wajib berawalan kode kategori (aturan yang sama dengan kode otomatis di aplikasi)
+            if (stripos($code, $categoryMap[$categoryName]['code'] . '-') !== 0) {
+                throw new RuntimeException("Kode produk {$code} harus berawalan {$categoryMap[$categoryName]['code']}- (kategori {$categoryName}).");
+            }
+
             $exists = $this->db
                 ->query('SELECT 1 FROM products WHERE lower(code) = ? LIMIT 1', [strtolower($code)])
                 ->getRowArray();
@@ -76,7 +81,7 @@ class ProductSeeder extends Seeder
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
                 [
                     $code, $name, $unitMap[$unitCode],
-                    $buy, $sell, $categoryMap[$categoryName],
+                    $buy, $sell, $categoryMap[$categoryName]['id'],
                     $min, $max,
                     $now, $now,
                 ]
