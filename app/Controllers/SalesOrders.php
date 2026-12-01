@@ -48,6 +48,7 @@ class SalesOrders extends BaseController
             'customers' => $form['customers'],
             'products'  => $form['products'],
             'action'    => site_url('sales-orders'),
+            'savedPrices' => [],
             'today'     => date('Y-m-d'),
             'errors'    => session()->getFlashdata('errors') ?? [],
             'old'       => session()->getFlashdata('old') ?? [],
@@ -57,7 +58,7 @@ class SalesOrders extends BaseController
     public function create()
     {
         $input  = $this->request->getPost(['customer_id', 'so_date', 'items']);
-        $result = $this->service()->create($input, auth_user()['id']);
+        $result = $this->service()->create($input, auth_user()['id'], $this->managerAuth());
 
         if (! $result['ok']) {
             $redirect = redirect()->to('/sales-orders/new')
@@ -126,6 +127,7 @@ class SalesOrders extends BaseController
             'customers' => $form['customers'],
             'products'  => $form['products'],
             'action'    => site_url('sales-orders/' . $id . '/edit'),
+            'savedPrices' => array_column($so['items'], 'unit_price', 'product_id'),
             'today'     => date('Y-m-d'),
             'errors'    => session()->getFlashdata('errors') ?? [],
             'old'       => session()->getFlashdata('old') ?? $old,
@@ -135,7 +137,7 @@ class SalesOrders extends BaseController
     public function update(int $id)
     {
         $input  = $this->request->getPost(['customer_id', 'so_date', 'items']);
-        $result = $this->service()->update($id, $input, auth_user()['id']);
+        $result = $this->service()->update($id, $input, auth_user()['id'], $this->managerAuth());
 
         if (! $result['ok']) {
             $redirect = redirect()->to('/sales-orders/' . $id . '/edit')
@@ -145,6 +147,21 @@ class SalesOrders extends BaseController
         }
 
         return redirect()->to('/sales-orders/' . $id)->with('success', $result['message']);
+    }
+
+    /**
+     * Kredensial Manajer sengaja dipisah dari $input agar password
+     * TIDAK ikut tersimpan di flashdata 'old'.
+     */
+    private function managerAuth(): array
+    {
+        $username = $this->request->getPost('manager_username');
+        $password = $this->request->getPost('manager_password');
+
+        return [
+            'username' => is_string($username) ? $username : '',
+            'password' => is_string($password) ? $password : '',
+        ];
     }
 
     private function notFound()

@@ -12,9 +12,11 @@ class SalesOrderService
 
     private SalesOrderModel $orders;
     private array $msg;
+    private ?PriceAuthorizationService $priceAuth;
 
-    public function __construct(?SalesOrderModel $orders = null, ?\Config\Sales $cfg = null)
+    public function __construct(?SalesOrderModel $orders = null, ?\Config\Sales $cfg = null, ?PriceAuthorizationService $priceAuth = null)
     {
+        $this->priceAuth = $priceAuth;
         $this->orders = $orders ?? new SalesOrderModel();
         $this->msg    = ($cfg ?? config('Sales'))->messages;
     }
@@ -56,7 +58,7 @@ class SalesOrderService
         ];
     }
 
-    public function create(array $input, int $userId): array
+    public function create(array $input, int $userId, array $managerAuth = []): array
     {
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
@@ -64,6 +66,12 @@ class SalesOrderService
         if ($errors !== []) { return $this->invalid($errors); }
 
         [$header, $items] = self::buildPayload($in, $userId);
+
+        // Harga berbeda dari harga jual master wajib diizinkan Manajer
+        $auth = $this->authorizePrices($items, [], $managerAuth);
+        if ($auth['error'] !== null) { return $this->invalid(['manager_auth' => $auth['error']]); }
+        $items = $auth['items'];
+
         try {
             $saved = $this->orders->createWithItems($header, $items);
 
@@ -85,14 +93,24 @@ class SalesOrderService
         return $res;
     }
 
-    public function update(int $id, array $input, int $userId): array
+    public function update(int $id, array $input, int $userId, array $managerAuth = []): array
     {
+        // Cek status lebih dulu agar password Manajer tidak diminta untuk SO yang tidak bisa diubah
+        $so = $this->orders->findById($id);
+        if ($so === null) { return $this->failure('so_not_found', 'not_found'); }
+        if ($so['status'] !== Documents::SO_OPEN) { return $this->failure('so_edit_not_allowed', 'not_cancellable'); }
+
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
         $errors = $this->checkReferences($in, $errors);
         if ($errors !== []) { return $this->invalid($errors); }
 
         [$header, $items] = self::buildPayload($in, $userId);
+
+        // Harga yang sudah tersimpan di SO ini tidak perlu diizinkan ulang
+        $auth = $this->authorizePrices($items, $this->orders->itemsOf($id), $managerAuth);
+        if ($auth['error'] !== null) { return $this->invalid(['manager_auth' => $auth['error']]); }
+        $items = $auth['items'];
 
         try {
             $status = $this->orders->updateWithItems($id, $header, $items);
@@ -109,6 +127,82 @@ class SalesOrderService
             'item_has_delivery_history' => $this->failure('so_item_has_delivery', 'not_cancellable'),
             default               => $this->failure('save_failed'),
         };
+    }
+
+    /**
+     * Item yang harganya dianggap DIUBAH: berbeda dari harga jual master DAN
+     * berbeda dari harga yang sudah tersimpan di SO ini (saat edit).
+     *
+     * @param array<int,string> $master product_id => harga jual master
+     * @param array<int,string> $saved  product_id => harga satuan tersimpan
+     *
+     * @return int[] indeks item
+     */
+    public static function changedPriceIndexes(array $items, array $master, array $saved = []): array
+    {
+        $changed = [];
+        foreach ($items as $i => $it) {
+            $pid   = (int) $it['product_id'];
+            $price = self::moneyToCents((string) $it['unit_price']);
+
+            if (isset($saved[$pid]) && $price === self::moneyToCents((string) $saved[$pid])) { continue; }
+            if (isset($master[$pid]) && $price === self::moneyToCents((string) $master[$pid])) { continue; }
+            $changed[] = $i;
+        }
+        return $changed;
+    }
+
+    /**
+     * Verifikasi Manajer bila ada harga diubah, lalu isi kolom jejak harga pada setiap item.
+     *
+     * @param list<array> $oldItems item SO sebelum diubah (kosong saat membuat SO)
+     *
+     * @return array{error:?string, items:array}
+     */
+    private function authorizePrices(array $items, array $oldItems, array $managerAuth): array
+    {
+        $old     = array_column($oldItems, null, 'product_id');
+        $saved   = array_column($oldItems, 'unit_price', 'product_id');
+        $master  = $this->orders->salePrices(array_column($items, 'product_id'));
+        $changed = self::changedPriceIndexes($items, $master, $saved);
+
+        $managerId = null;
+        if ($changed !== []) {
+            $this->priceAuth ??= new PriceAuthorizationService();
+            $result = $this->priceAuth->verify(
+                (string) ($managerAuth['username'] ?? ''),
+                (string) ($managerAuth['password'] ?? '')
+            );
+            if (! $result['ok']) {
+                return ['error' => $this->msg[$result['error']], 'items' => $items];
+            }
+            $managerId = $result['manager_id'];
+        }
+
+        $changed = array_flip($changed);
+        $now     = date('Y-m-d H:i:sP');
+
+        foreach ($items as $i => &$it) {
+            $pid  = (int) $it['product_id'];
+            $prev = $old[$pid] ?? null;
+
+            if (isset($changed[$i])) {
+                $it['price_master']      = $master[$pid] ?? null;
+                $it['price_approved_by'] = $managerId;
+                $it['price_approved_at'] = $now;
+            } else {
+                // Harga tetap sama dengan yang tersimpan: pertahankan jejak lama
+                $keep = $prev !== null
+                    && self::moneyToCents((string) $prev['unit_price']) === self::moneyToCents($it['unit_price']);
+
+                $it['price_master']      = $keep ? ($prev['price_master'] ?? null) : null;
+                $it['price_approved_by'] = $keep ? ($prev['price_approved_by'] ?? null) : null;
+                $it['price_approved_at'] = $keep ? ($prev['price_approved_at'] ?? null) : null;
+            }
+        }
+        unset($it);
+
+        return ['error' => null, 'items' => $items];
     }
 
     private function generateAutoPO(int $soId, array $items, int $userId): void

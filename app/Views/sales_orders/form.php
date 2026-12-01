@@ -1,6 +1,7 @@
 <?php
 /**
  * UI-12 Form Sales Order. Variabel: $title, $customers, $products, $action, $today, $errors, $old.
+ * $savedPrices (product_id => harga tersimpan; kosong saat membuat SO).
  * Baris detail dinamis + penanda Cukup/Kurang. Subtotal/total di layar hanya tampilan;
  * server selalu menghitung ulang (BR-10).
  */
@@ -11,6 +12,7 @@ $dateVal     = (string) (($old['so_date'] ?? '') !== '' ? $old['so_date'] : $tod
 $oldRows     = (isset($old['items']) && is_array($old['items'])) ? array_values($old['items']) : [];
 $rowErrors   = (isset($errors['item_rows']) && is_array($errors['item_rows'])) ? $errors['item_rows'] : [];
 $cannotSave  = $customers === [] || $products === [];
+$savedPrices = $savedPrices ?? [];
 
 $priceText = static function ($v): string {
     $v = (string) $v;
@@ -314,6 +316,17 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
     font-size: .78rem;
     color: #6b7385;
 }
+
+.so-auth {
+    background: #fffbeb;
+}
+
+.so-price-note {
+    font-size: .74rem;
+    text-align: right;
+    color: #946500;
+    font-weight: 600;
+}
 </style>
 
 <div class="so-fhead d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -429,6 +442,34 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
             </button>
         </section>
 
+        <!-- 3. Otorisasi Manajer: tampil hanya bila ada harga satuan yang diubah -->
+        <section class="so-sec so-auth d-none" id="managerAuth">
+            <div class="so-sec-head">
+                <span class="so-sec-ico"><i class="bi bi-shield-lock"></i></span>
+                <div>
+                    <h3>Otorisasi Manajer</h3>
+                    <p>Ada harga satuan yang diubah. Minta Manajer mengisi akunnya sebelum menyimpan.</p>
+                </div>
+            </div>
+
+            <?= $err('manager_auth') ?>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="manager_username" class="form-label">Username Manajer <span
+                            class="text-danger">*</span></label>
+                    <input type="text" id="manager_username" name="manager_username" maxlength="50" autocomplete="off"
+                        class="form-control<?= $cls('manager_auth') ?>" disabled>
+                </div>
+                <div class="col-md-6">
+                    <label for="manager_password" class="form-label">Password Manajer <span
+                            class="text-danger">*</span></label>
+                    <input type="password" id="manager_password" name="manager_password" maxlength="72"
+                        autocomplete="new-password" class="form-control<?= $cls('manager_auth') ?>" disabled>
+                </div>
+            </div>
+        </section>
+
         <div class="so-total-row">
             <span class="so-total-label">Total Pesanan</span>
             <span class="so-total-value" id="grandTotal">Rp 0</span>
@@ -463,6 +504,7 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
                 class="form-control form-control-sm text-end js-price" name="items[__IDX__][unit_price]"
                 placeholder="0">
             <div class="invalid-feedback d-block js-err-unit_price"></div>
+            <div class="so-price-note js-price-note"></div>
         </td>
         <td class="text-end text-nowrap fw-bold js-subtotal">Rp 0</td>
         <td class="text-center">
@@ -483,6 +525,9 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
         <?= json_encode($oldRows, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
     var rowErrors =
         <?= json_encode($rowErrors, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+    var savedPrices =
+        <?= json_encode((object) $savedPrices, $jsonFlags) ?>;
+    var authBox = document.getElementById('managerAuth');
     var nextIdx = 0;
 
     // Produk: dikirim sekali dari server, dicari berdasarkan id
@@ -528,6 +573,36 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
             total += c;
         });
         totalCell.textContent = rupiah(total);
+        syncAuth();
+    }
+
+    function toCents(v) {
+        v = String(v).trim();
+        return /^\d+(\.\d{1,2})?$/.test(v) ? Math.round(parseFloat(v) * 100) : null;
+    }
+
+    // Hanya untuk tampilan; keputusan sebenarnya diperiksa ulang di server
+    function isPriceChanged(tr) {
+        var p = selectedProduct(tr);
+        if (!p) return false;
+        var c = toCents(tr.querySelector('.js-price').value);
+        if (c === null) return false;
+        return c !== toCents(p.price) && !(savedPrices[p.id] !== undefined && c === toCents(savedPrices[p.id]));
+    }
+
+    function syncAuth() {
+        var any = false;
+        body.querySelectorAll('tr.item-row').forEach(function(tr) {
+            var changed = isPriceChanged(tr);
+            any = any || changed;
+            tr.querySelector('.js-price-note').textContent = changed ?
+                'Harga master: ' + rupiah(toCents(selectedProduct(tr).price)) : '';
+        });
+        authBox.classList.toggle('d-none', !any);
+        authBox.querySelectorAll('input').forEach(function(input) {
+            input.disabled = !any;
+            input.required = any;
+        });
     }
 
     function setError(tr, field, message) {

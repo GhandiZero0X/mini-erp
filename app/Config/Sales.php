@@ -31,6 +31,11 @@ class Sales extends BaseConfig
         'so_edit_not_allowed'     => 'SO hanya dapat diedit bila berstatus Open dan tidak memiliki Delivery aktif.',
         'so_item_has_delivery'    => 'Produk yang sudah memiliki riwayat pengiriman tidak dapat dihapus dari daftar. Silakan biarkan produk tersebut atau ubah kuantitasnya.',
         
+        // Otorisasi perubahan harga satuan (dipakai SalesOrderService)
+        'price_auth_required'     => 'Harga satuan diubah. Masukkan username dan password Manajer.',
+        'price_auth_invalid'      => 'Username atau password Manajer salah.',
+        'price_auth_locked'       => 'Akun Manajer terkunci sementara karena terlalu banyak percobaan gagal.',
+
         // Pembatalan umum
         'cancel_reason_required'  => 'Alasan pembatalan wajib diisi.',
         'cancel_reason_max'       => 'Alasan pembatalan maksimal 500 karakter.',

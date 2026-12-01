@@ -108,10 +108,13 @@ class SalesOrderModel extends Model
         $rows = $this->db->query(
             "SELECT soi.id, soi.product_id, p.code, p.name, u.code AS unit,
                     soi.quantity, soi.unit_price, soi.subtotal,
+                    soi.price_master, soi.price_approved_by, soi.price_approved_at,
+                    pu.full_name AS price_approved_by_name,
                     {$delivered} AS delivered, {$stock} AS stock_available
             FROM sales_order_items soi
             JOIN products p ON p.id = soi.product_id
             JOIN units u ON u.id = p.unit_id
+            LEFT JOIN users pu ON pu.id = soi.price_approved_by
             WHERE soi.sales_order_id = ?
             ORDER BY soi.id",
             [$soId]
@@ -182,18 +185,23 @@ class SalesOrderModel extends Model
                     // Produk sudah ada di SO, cukup di-update kuantitas & harganya
                     $this->run(
                         'UPDATE sales_order_items 
-                         SET quantity = ?, unit_price = ?, subtotal = ? 
+                         SET quantity = ?, unit_price = ?, subtotal = ?,
+                             price_master = ?, price_approved_by = ?, price_approved_at = ? 
                          WHERE id = ?',
-                        [$it['quantity'], $it['unit_price'], $it['subtotal'], $existingMap[$pid]['id']]
+                        [$it['quantity'], $it['unit_price'], $it['subtotal'],
+                         $it['price_master'] ?? null, $it['price_approved_by'] ?? null, $it['price_approved_at'] ?? null,
+                         $existingMap[$pid]['id']]
                     );
                     // Tandai sudah diproses agar tidak dihapus di langkah 6
                     unset($existingMap[$pid]);
                 } else {
                     // Produk benar-benar baru, lakukan INSERT
                     $this->run(
-                        'INSERT INTO sales_order_items (sales_order_id, product_id, quantity, unit_price, subtotal)
-                         VALUES (?, ?, ?, ?, ?)',
-                        [$id, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal']]
+                        'INSERT INTO sales_order_items (sales_order_id, product_id, quantity, unit_price, subtotal,
+                          price_master, price_approved_by, price_approved_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                        [$id, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal'],
+                         $it['price_master'] ?? null, $it['price_approved_by'] ?? null, $it['price_approved_at'] ?? null]
                     );
                 }
             }
@@ -268,6 +276,19 @@ class SalesOrderModel extends Model
         )->getResultArray();
     }
 
+    /**
+     * Harga jual master (products.selling_price) untuk daftar produk.
+     *
+     * @return array<int,string> product_id => harga jual master
+     */
+    public function salePrices(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) { return []; }
+        $rows = $this->db->table('products')->select('id, selling_price')->whereIn('id', $ids)->get()->getResultArray();
+        return array_column($rows, 'selling_price', 'id');
+    }
+
     public function customerExists(int $id): bool
     {
         return ! empty($this->db->table('customers')->select('id')->where('id', $id)->get()->getRowArray());
@@ -299,9 +320,11 @@ class SalesOrderModel extends Model
             $id = (int) $row['id'];
             foreach ($items as $it) {
                 $this->run(
-                    'INSERT INTO sales_order_items (sales_order_id, product_id, quantity, unit_price, subtotal)
-                     VALUES (?, ?, ?, ?, ?)',
-                    [$id, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal']]
+                    'INSERT INTO sales_order_items (sales_order_id, product_id, quantity, unit_price, subtotal,
+                          price_master, price_approved_by, price_approved_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$id, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal'],
+                         $it['price_master'] ?? null, $it['price_approved_by'] ?? null, $it['price_approved_at'] ?? null]
                 );
             }
             $this->db->transCommit();

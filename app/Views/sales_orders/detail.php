@@ -374,6 +374,16 @@ $canEditSO   = $canWrite && $isOpen && ! $hasActiveDelivery;
                     <td class="text-end"><span
                             class="sod-qty is-remaining"><?= number_format($it['remaining'], 0, ',', '.') ?></span></td>
                     <td class="text-end"><span class="sod-price"><?= esc(format_rupiah($it['unit_price'])) ?></span>
+                        <?php if (! empty($it['price_approved_by'])): ?>
+                        <div class="sod-info-sub">
+                            <i class="bi bi-shield-check"></i> Harga diubah
+                            <?php if ($it['price_master'] !== null): ?>
+                            dari <?= esc(format_rupiah($it['price_master'])) ?>
+                            <?php endif; ?>
+                            <br>Diizinkan: <?= esc($it['price_approved_by_name'] ?? '-') ?>
+                            <br><?= esc(format_datetime($it['price_approved_at'])) ?>
+                        </div>
+                        <?php endif; ?>
                     </td>
                     <td class="text-end"><span class="sod-subtotal"><?= esc(format_rupiah($it['subtotal'])) ?></span>
                     </td>
