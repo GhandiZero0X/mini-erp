@@ -15,8 +15,13 @@ class Products extends BaseController
 
     // Kode produk TIDAK diinput: dibuat otomatis dari kode kategori + nomor urut (lihat ProductModel::insertProduct)
     private const FIELDS = [
-        'name', 'unit_id', 'purchase_price', 'selling_price',
-        'category_id', 'min_stock', 'max_stock',
+        'name',
+        'unit_id',
+        'purchase_price',
+        'selling_price',
+        'category_id',
+        'min_stock',
+        'max_stock',
     ];
 
     private function service(): ProductService
@@ -34,25 +39,26 @@ class Products extends BaseController
     public function index()
     {
         $search = trim((string) $this->request->getGet('q'));
-        $data   = $this->service()->listPage($search);
+        $data = $this->service()->listPage($search);
 
         $page = (int) $this->request->getGet('page');
         if ($data['rows'] === [] && $page > 1) {
-            $last   = max(1, $data['pager']->getPageCount());
+            $last = max(1, $data['pager']->getPageCount());
             $params = array_filter(
                 ['q' => $search, 'page' => $last > 1 ? $last : null],
-                static fn ($v) => $v !== null && $v !== ''
+                static fn($v) => $v !== null && $v !== ''
             );
 
             return redirect()->to('/products' . ($params ? '?' . http_build_query($params) : ''));
         }
 
         return view('products/index', [
-            'title'    => 'Produk',
-            'rows'     => $data['rows'],
-            'pager'    => $data['pager'],
-            'search'   => $search,
+            'title' => 'Produk',
+            'rows' => $data['rows'],
+            'pager' => $data['pager'],
+            'search' => $search,
             'canWrite' => auth_can('master_data', 'W'),
+            'canSeePrice' => auth_can('master_data', 'W'),
         ]);
     }
 
@@ -60,23 +66,23 @@ class Products extends BaseController
     public function new()
     {
         return view('products/form', [
-            'title'      => 'Tambah Produk',
-            'product'    => null,
+            'title' => 'Tambah Produk',
+            'product' => null,
             'categories' => $this->service()->categoryOptions(),
-            'units'      => $this->service()->unitOptions(),
-            'action'     => site_url('products'),
-            'errors'     => session()->getFlashdata('errors') ?? [],
-            'old'        => session()->getFlashdata('old') ?? [],
+            'units' => $this->service()->unitOptions(),
+            'action' => site_url('products'),
+            'errors' => session()->getFlashdata('errors') ?? [],
+            'old' => session()->getFlashdata('old') ?? [],
         ]);
     }
 
     /** POST /products */
     public function create()
     {
-        $input  = $this->request->getPost(self::FIELDS);
+        $input = $this->request->getPost(self::FIELDS);
         $result = $this->service()->create($input, $this->currentUserId());
 
-        if (! $result['ok']) {
+        if (!$result['ok']) {
             return $this->backToForm('/products/new', $result, $input);
         }
 
@@ -92,26 +98,26 @@ class Products extends BaseController
         }
 
         return view('products/form', [
-            'title'      => 'Ubah Produk',
-            'product'    => $product,
+            'title' => 'Ubah Produk',
+            'product' => $product,
             'categories' => $this->service()->categoryOptions(),
-            'units'      => $this->service()->unitOptions(),
-            'action'     => site_url('products/' . $id),
-            'errors'     => session()->getFlashdata('errors') ?? [],
-            'old'        => session()->getFlashdata('old') ?? [],
+            'units' => $this->service()->unitOptions(),
+            'action' => site_url('products/' . $id),
+            'errors' => session()->getFlashdata('errors') ?? [],
+            'old' => session()->getFlashdata('old') ?? [],
         ]);
     }
 
     /** POST /products/{id} */
     public function update(int $id)
     {
-        $input  = $this->request->getPost(self::FIELDS);
+        $input = $this->request->getPost(self::FIELDS);
         $result = $this->service()->update($id, $input, $this->currentUserId());
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();
         }
-        if (! $result['ok']) {
+        if (!$result['ok']) {
             return $this->backToForm('/products/' . $id . '/edit', $result, $input);
         }
 

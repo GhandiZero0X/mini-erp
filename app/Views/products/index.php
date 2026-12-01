@@ -1,16 +1,17 @@
 <?php
 /**
- * UI-04 Produk (daftar). Variabel: $rows, $pager, $search, $canWrite.
+ * UI-04 Produk (daftar). Variabel: $rows, $pager, $search, $canWrite, $canSeePrice.
  */
 $this->extend('layouts/main');
 
-$rows    = $rows ?? [];
-$search  = (string) ($search ?? '');
-$perPage = $pager ? ((int) $pager->getPerPage() ?: 10) : 10;
-$page    = $pager ? $pager->getCurrentPage() : 1;
-$offset  = ($page - 1) * $perPage;
-$total   = max($pager ? (int) $pager->getTotal() : 0, $offset + count($rows));
-$colspan = $canWrite ? 8 : 7;
+$rows        = $rows ?? [];
+$search      = (string) ($search ?? '');
+$perPage     = $pager ? ((int) $pager->getPerPage() ?: 10) : 10;
+$page        = $pager ? $pager->getCurrentPage() : 1;
+$offset      = ($page - 1) * $perPage;
+$total       = max($pager ? (int) $pager->getTotal() : 0, $offset + count($rows));
+$showPrices  = (bool) ($canSeePrice ?? $canWrite);
+$colspan     = 5 + ($showPrices ? 2 : 0) + ($canWrite ? 1 : 0);
 
 $rupiah = static function ($v): string {
     $n = (float) $v;
@@ -422,7 +423,8 @@ $margin = static function ($buy, $sell): ?float {
         <span class="prd-head-ico" aria-hidden="true"><i class="bi bi-box-seam"></i></span>
         <div>
             <h2>Produk</h2>
-            <p>Daftar produk beserta harga dan batas stok.</p>
+            <p><?= $showPrices ? 'Daftar produk beserta harga dan batas stok.' : 'Daftar produk beserta batas stok.' ?>
+            </p>
         </div>
     </div>
 
@@ -469,8 +471,10 @@ $margin = static function ($buy, $sell): ?float {
                     <th>Satuan</th>
                     <th class="text-end">Stok Min</th>
                     <th class="text-end">Stok Max</th>
+                    <?php if ($showPrices): ?>
                     <th class="text-end">Harga Beli</th>
                     <th class="text-end">Harga Jual</th>
+                    <?php endif; ?>
                     <?php if ($canWrite): ?>
                     <th class="text-end" style="width: 110px;">Aksi</th>
                     <?php endif; ?>
@@ -508,7 +512,7 @@ $margin = static function ($buy, $sell): ?float {
                     $cat    = (string) ($row['category_name'] ?? '');
                     $min    = (int) ($row['min_stock'] ?? 0);
                     $max    = $row['max_stock'] !== null ? (int) $row['max_stock'] : null;
-                    $mg     = $margin($row['purchase_price'], $row['selling_price']);
+                    $mg     = $showPrices ? $margin($row['purchase_price'], $row['selling_price']) : null;
                     $mgCls  = $mg === null ? '' : ($mg > 0 ? ' is-up' : ($mg < 0 ? ' is-down' : ''));
                     $label  = (string) $row['code'] . ' - ' . (string) $row['name'];
                     ?>
@@ -531,6 +535,7 @@ $margin = static function ($buy, $sell): ?float {
                         <span class="prd-stock-none">Tanpa batas</span>
                         <?php endif; ?>
                     </td>
+                    <?php if ($showPrices): ?>
                     <td class="text-end" data-th="Harga Beli">
                         <span class="prd-price"><?= esc($rupiah($row['purchase_price'])) ?></span>
                     </td>
@@ -541,6 +546,7 @@ $margin = static function ($buy, $sell): ?float {
                             <?= ($mg > 0 ? '+' : '') . number_format($mg, 1, ',', '.') ?>%</span>
                         <?php endif; ?>
                     </td>
+                    <?php endif; ?>
                     <?php if ($canWrite): ?>
                     <td class="text-end text-nowrap prd-td-act">
                         <a href="<?= site_url('products/' . $row['id'] . '/edit') ?>" class="prd-act is-edit"
