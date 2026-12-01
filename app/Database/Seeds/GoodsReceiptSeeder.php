@@ -21,6 +21,10 @@ class GoodsReceiptSeeder extends Seeder
                 'number' => 'GR-202610-0003', 'po' => 'PO-202610-0002', 'date' => '2026-10-12', 'items' => [['NET-001', 4]],
                 'cancelled_date' => '2026-10-13', 'cancel_reason' => 'Segel kemasan rusak saat pengecekan gudang',
             ],
+            // PO-202610-0004, 0005, 0006 diterima penuh (setengah bulan kedua Okt)
+            ['number' => 'GR-202610-0004', 'po' => 'PO-202610-0004', 'date' => '2026-10-20', 'items' => [['VGA-002', 5], ['MON-002', 8], ['PER-002', 20]]],
+            ['number' => 'GR-202610-0005', 'po' => 'PO-202610-0005', 'date' => '2026-10-25', 'items' => [['PSU-002', 10], ['CS-002', 8], ['PER-003', 10]]],
+            ['number' => 'GR-202610-0006', 'po' => 'PO-202610-0006', 'date' => '2026-10-30', 'items' => [['CPU-002', 8], ['RAM-002', 10], ['STG-001', 15]]],
 
             // ── NOVEMBER 2026 ───────────────────────────────────────────────────
             // PO-0001 diterima penuh lewat dua kali penerimaan
@@ -33,6 +37,10 @@ class GoodsReceiptSeeder extends Seeder
                 'number' => 'GR-202611-0004', 'po' => 'PO-202611-0002', 'date' => '2026-11-11', 'items' => [['PSU-001', 5]],
                 'cancelled_date' => '2026-11-12', 'cancel_reason' => 'Barang rusak saat diterima, dikembalikan ke supplier',
             ],
+            // PO-202611-0005, 0006, 0007 diterima penuh (setengah bulan kedua Nov)
+            ['number' => 'GR-202611-0005', 'po' => 'PO-202611-0005', 'date' => '2026-11-19', 'items' => [['PSU-002', 8], ['CS-002', 6], ['PER-002', 15]]],
+            ['number' => 'GR-202611-0006', 'po' => 'PO-202611-0006', 'date' => '2026-11-24', 'items' => [['VGA-002', 4], ['MON-002', 6], ['PER-003', 8]]],
+            ['number' => 'GR-202611-0007', 'po' => 'PO-202611-0007', 'date' => '2026-11-29', 'items' => [['NET-001', 10], ['NET-002', 5]]],
 
             // ── DESEMBER 2026 ───────────────────────────────────────────────────
             // PO-202612-0001 diterima penuh

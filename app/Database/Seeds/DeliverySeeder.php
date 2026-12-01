@@ -16,6 +16,10 @@ class DeliverySeeder extends Seeder
             ['number' => 'DL-202610-0001', 'so' => 'SO-202610-0001', 'date' => '2026-10-07', 'items' => [['CPU-002', 8], ['MB-002', 8], ['RAM-002', 12]]],
             // SO-202610-0002 terkirim sebagian -> tetap Open
             ['number' => 'DL-202610-0002', 'so' => 'SO-202610-0002', 'date' => '2026-10-12', 'items' => [['PSU-001', 6], ['CS-001', 6], ['NET-001', 5]]],
+            // SO-202610-0004, 0005, 0006 terkirim penuh -> otomatis menjadi Selesai
+            ['number' => 'DL-202610-0003', 'so' => 'SO-202610-0004', 'date' => '2026-10-22', 'items' => [['VGA-002', 4], ['MON-002', 6], ['PER-002', 15]]],
+            ['number' => 'DL-202610-0004', 'so' => 'SO-202610-0005', 'date' => '2026-10-27', 'items' => [['PSU-002', 6], ['CS-002', 5], ['PER-003', 6]]],
+            ['number' => 'DL-202610-0005', 'so' => 'SO-202610-0006', 'date' => '2026-10-31', 'items' => [['CPU-002', 6], ['RAM-002', 8], ['STG-001', 10]]],
 
             // ── NOVEMBER 2026 ───────────────────────────────────────────────────
             // SO-0001 terkirim penuh lewat dua kali pengiriman
@@ -28,6 +32,11 @@ class DeliverySeeder extends Seeder
                 'number' => 'DL-202611-0004', 'so' => 'SO-202611-0002', 'date' => '2026-11-18', 'items' => [['STG-003', 8]],
                 'cancelled_date' => '2026-11-19', 'cancel_reason' => 'Alamat pengiriman salah, barang dikembalikan ke gudang',
             ],
+            // SO-202611-0005, 0006 terkirim penuh -> otomatis menjadi Selesai
+            ['number' => 'DL-202611-0005', 'so' => 'SO-202611-0005', 'date' => '2026-11-22', 'items' => [['PSU-002', 5], ['CS-002', 4], ['PER-002', 12]]],
+            ['number' => 'DL-202611-0006', 'so' => 'SO-202611-0006', 'date' => '2026-11-26', 'items' => [['VGA-002', 3], ['MON-002', 5], ['PER-003', 5]]],
+            // SO-202611-0007 terkirim sebagian -> tetap Open
+            ['number' => 'DL-202611-0007', 'so' => 'SO-202611-0007', 'date' => '2026-11-29', 'items' => [['NET-001', 6], ['NET-002', 3]]],
 
             // ── DESEMBER 2026 ───────────────────────────────────────────────────
             // SO-202612-0001 terkirim penuh -> otomatis menjadi Selesai

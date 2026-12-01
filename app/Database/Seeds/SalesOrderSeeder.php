@@ -11,7 +11,7 @@ class SalesOrderSeeder extends Seeder
     {
         // Item: [kode produk, qty, harga satuan]
         $orders = [
-            // ── OKTOBER 2026 (Setengah Bulan: 05 - 15 Okt) ──────────────────────
+            // ── OKTOBER 2026 (05 - 30 Okt) ──────────────────────────────────────
             [
                 'number' => 'SO-202610-0001', 'date' => '2026-10-05', 'customer' => 'CV Cipta Solusi Digital', 'status' => 'Open',
                 'items'  => [['CPU-002', 8, 1900000], ['MB-002', 8, 1700000], ['RAM-002', 12, 820000]],
@@ -25,8 +25,20 @@ class SalesOrderSeeder extends Seeder
                 'cancelled_date' => '2026-10-15', 'cancel_reason' => 'Revisi spesifikasi unit dari pelanggan',
                 'items'  => [['VGA-001', 2, 3650000]],
             ],
+            [
+                'number' => 'SO-202610-0004', 'date' => '2026-10-21', 'customer' => 'Warnet Bintang Net', 'status' => 'Open',
+                'items'  => [['VGA-002', 4, 5150000], ['MON-002', 6, 2400000], ['PER-002', 15, 270000]],
+            ],
+            [
+                'number' => 'SO-202610-0005', 'date' => '2026-10-26', 'customer' => 'PT Mitra Sekolah Teknologi', 'status' => 'Open',
+                'items'  => [['PSU-002', 6, 1550000], ['CS-002', 5, 1400000], ['PER-003', 6, 880000]],
+            ],
+            [
+                'number' => 'SO-202610-0006', 'date' => '2026-10-30', 'customer' => 'Kantor Notaris Hartono', 'status' => 'Open',
+                'items'  => [['CPU-002', 6, 1900000], ['RAM-002', 8, 820000], ['STG-001', 10, 720000]],
+            ],
 
-            // ── NOVEMBER 2026 (Setengah Bulan: 13 - 20 Nov) ─────────────────────
+            // ── NOVEMBER 2026 (13 - 28 Nov) ─────────────────────────────────────
             [
                 'number' => 'SO-202611-0001', 'date' => '2026-11-13', 'customer' => 'Toko Komputer Maju Jaya', 'status' => 'Open',
                 'items'  => [['CPU-001', 5, 1950000], ['MB-001', 5, 1750000], ['RAM-001', 10, 420000]],
@@ -43,6 +55,18 @@ class SalesOrderSeeder extends Seeder
                 'number' => 'SO-202611-0004', 'date' => '2026-11-19', 'customer' => 'Warnet Bintang Net', 'status' => 'Dibatalkan',
                 'cancelled_date' => '2026-11-20', 'cancel_reason' => 'Pelanggan membatalkan pesanan',
                 'items'  => [['STG-003', 4, 770000]],
+            ],
+            [
+                'number' => 'SO-202611-0005', 'date' => '2026-11-21', 'customer' => 'CV Cipta Solusi Digital', 'status' => 'Open',
+                'items'  => [['PSU-002', 5, 1550000], ['CS-002', 4, 1400000], ['PER-002', 12, 270000]],
+            ],
+            [
+                'number' => 'SO-202611-0006', 'date' => '2026-11-25', 'customer' => 'Toko Komputer Maju Jaya', 'status' => 'Open',
+                'items'  => [['VGA-002', 3, 5150000], ['MON-002', 5, 2400000], ['PER-003', 5, 880000]],
+            ],
+            [
+                'number' => 'SO-202611-0007', 'date' => '2026-11-28', 'customer' => 'Kantor Notaris Hartono', 'status' => 'Open',
+                'items'  => [['NET-001', 8, 540000], ['NET-002', 4, 1650000]],
             ],
 
             // ── DESEMBER 2026 (Setengah Bulan: 05 - 14 Des) ─────────────────────

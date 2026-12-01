@@ -11,7 +11,7 @@ class PurchaseOrderSeeder extends Seeder
     {
         // Item: [kode produk, qty, harga satuan, opsi pembatalan item (opsional)]
         $orders = [
-            // ── OKTOBER 2026 (Setengah Bulan: 02 - 15 Okt) ──────────────────────
+            // ── OKTOBER 2026 (02 - 28 Okt) ──────────────────────────────────────
             [
                 'number' => 'PO-202610-0001', 'date' => '2026-10-02', 'supplier' => 'PT Synnex Metrodata Indonesia',
                 'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
@@ -28,8 +28,23 @@ class PurchaseOrderSeeder extends Seeder
                 'cancelled_by' => 'purchasing', 'cancelled_date' => '2026-10-15', 'cancel_reason' => 'Harga penawaran berubah',
                 'items'  => [['NET-002', 5, 1400000]],
             ],
+            [
+                'number' => 'PO-202610-0004', 'date' => '2026-10-18', 'supplier' => 'PT Erajaya Hardware Supply',
+                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
+                'items'  => [['VGA-002', 5, 4500000], ['MON-002', 8, 2100000], ['PER-002', 20, 220000]],
+            ],
+            [
+                'number' => 'PO-202610-0005', 'date' => '2026-10-23', 'supplier' => 'PT Datascrip Komponen',
+                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
+                'items'  => [['PSU-002', 10, 1350000], ['CS-002', 8, 1200000], ['PER-003', 10, 750000]],
+            ],
+            [
+                'number' => 'PO-202610-0006', 'date' => '2026-10-28', 'supplier' => 'PT Synnex Metrodata Indonesia',
+                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
+                'items'  => [['CPU-002', 8, 1650000], ['RAM-002', 10, 700000], ['STG-001', 15, 600000]],
+            ],
 
-            // ── NOVEMBER 2026 (Setengah Bulan: 02 - 12 Nov) ─────────────────────
+            // ── NOVEMBER 2026 (02 - 27 Nov) ─────────────────────────────────────
             [
                 'number' => 'PO-202611-0001', 'date' => '2026-11-02', 'supplier' => 'PT Synnex Metrodata Indonesia',
                 'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
@@ -50,6 +65,21 @@ class PurchaseOrderSeeder extends Seeder
                 'status' => 'Dibatalkan', 'created_by' => 'purchasing',
                 'cancelled_by' => 'purchasing', 'cancelled_date' => '2026-11-07', 'cancel_reason' => 'Supplier kehabisan stok',
                 'items'  => [['MON-001', 10, 1350000]],
+            ],
+            [
+                'number' => 'PO-202611-0005', 'date' => '2026-11-17', 'supplier' => 'CV Mega Komputindo',
+                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
+                'items'  => [['PSU-002', 8, 1350000], ['CS-002', 6, 1200000], ['PER-002', 15, 220000]],
+            ],
+            [
+                'number' => 'PO-202611-0006', 'date' => '2026-11-22', 'supplier' => 'PT Erajaya Hardware Supply',
+                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
+                'items'  => [['VGA-002', 4, 4500000], ['MON-002', 6, 2100000], ['PER-003', 8, 750000]],
+            ],
+            [
+                'number' => 'PO-202611-0007', 'date' => '2026-11-27', 'supplier' => 'UD Sumber Jaya Teknik',
+                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
+                'items'  => [['NET-001', 10, 450000], ['NET-002', 5, 1400000]],
             ],
 
             // ── DESEMBER 2026 (Setengah Bulan: 02 - 15 Des) ─────────────────────

@@ -25,10 +25,16 @@ class ProductSeeder extends Seeder
             ['STG-002', 'Samsung 980 NVMe 1TB',                 'PCS', 1100000, 1300000, 'Storage',       5,  50, 45], // near max
             ['STG-003', 'Seagate Barracuda 1TB 7200RPM',        'PCS', 650000,  770000,  'Storage',       5,  50, 30],
             ['VGA-001', 'ASUS Dual GeForce RTX 3050 8GB',       'PCS', 3200000, 3650000, 'VGA Card',      1,  10, 10], // FULL
+            ['VGA-002', 'MSI GeForce RTX 4060 Ventus 2X 8GB',   'PCS', 4500000, 5150000, 'VGA Card',      1,  10,  4],
             ['PSU-001', 'Corsair CV550 550W 80+ Bronze',        'PCS', 650000,  770000,  'Power Supply',  3,  30, 15],
+            ['PSU-002', 'Seasonic Focus GX-650 650W 80+ Gold',  'PCS', 1350000, 1550000, 'Power Supply',  3,  30,  6],
             ['CS-001',  'Cooler Master MasterBox Q300L',        'PCS', 550000,  650000,  'Casing',        3,  30,  8],
+            ['CS-002',  'NZXT H5 Flow Mid-Tower',               'PCS', 1200000, 1400000, 'Casing',        3,  30,  5],
             ['MON-001', 'LG 24MP400 24 inch IPS',               'PCS', 1350000, 1550000, 'Monitor',       3,  30, 25], // near max
+            ['MON-002', 'AOC 24G2SP 24 inch 165Hz IPS',         'PCS', 2100000, 2400000, 'Monitor',       2,  20,  7],
             ['PER-001', 'Logitech MK235 Wireless Combo',        'PCS', 280000,  340000,  'Periferal',     3,  30,  2], // below min
+            ['PER-002', 'Logitech G102 Lightsync Gaming Mouse', 'PCS', 220000,  270000,  'Periferal',     5,  50, 12],
+            ['PER-003', 'Fantech MAXFIT67 Mechanical Keyboard', 'PCS', 750000,  880000,  'Periferal',     3,  30,  6],
             ['NET-001', 'TP-Link Archer C6 AC1200',             'PCS', 450000,  540000,  'Jaringan',      3,  30, 15],
             ['NET-002', 'Kabel UTP Cat6 305m',                  'BOX', 1400000, 1650000, 'Jaringan',      2,  20,  5],
         ];
