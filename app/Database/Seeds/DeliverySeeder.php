@@ -11,6 +11,13 @@ class DeliverySeeder extends Seeder
     {
         // Item: [kode produk, qty dikirim]
         $deliveries = [
+            // ── OKTOBER 2026 ────────────────────────────────────────────────────
+            // SO-202610-0001 terkirim penuh -> otomatis menjadi Selesai
+            ['number' => 'DL-202610-0001', 'so' => 'SO-202610-0001', 'date' => '2026-10-07', 'items' => [['CPU-002', 8], ['MB-002', 8], ['RAM-002', 12]]],
+            // SO-202610-0002 terkirim sebagian -> tetap Open
+            ['number' => 'DL-202610-0002', 'so' => 'SO-202610-0002', 'date' => '2026-10-12', 'items' => [['PSU-001', 6], ['CS-001', 6], ['NET-001', 5]]],
+
+            // ── NOVEMBER 2026 ───────────────────────────────────────────────────
             // SO-0001 terkirim penuh lewat dua kali pengiriman
             ['number' => 'DL-202611-0001', 'so' => 'SO-202611-0001', 'date' => '2026-11-14', 'items' => [['CPU-001', 3], ['MB-001', 3], ['RAM-001', 6]]],
             ['number' => 'DL-202611-0002', 'so' => 'SO-202611-0001', 'date' => '2026-11-16', 'items' => [['CPU-001', 2], ['MB-001', 2], ['RAM-001', 4]]],
@@ -21,6 +28,14 @@ class DeliverySeeder extends Seeder
                 'number' => 'DL-202611-0004', 'so' => 'SO-202611-0002', 'date' => '2026-11-18', 'items' => [['STG-003', 8]],
                 'cancelled_date' => '2026-11-19', 'cancel_reason' => 'Alamat pengiriman salah, barang dikembalikan ke gudang',
             ],
+
+            // ── DESEMBER 2026 ───────────────────────────────────────────────────
+            // SO-202612-0001 terkirim penuh -> otomatis menjadi Selesai
+            ['number' => 'DL-202612-0001', 'so' => 'SO-202612-0001', 'date' => '2026-12-06', 'items' => [['MON-001', 8], ['PER-001', 10], ['NET-002', 4]]],
+            // SO-202612-0002 terkirim sebagian -> tetap Open
+            ['number' => 'DL-202612-0002', 'so' => 'SO-202612-0002', 'date' => '2026-12-11', 'items' => [['VGA-001', 4], ['CPU-001', 8]]],
+            // SO-202612-0003 terkirim penuh -> otomatis menjadi Selesai
+            ['number' => 'DL-202612-0003', 'so' => 'SO-202612-0003', 'date' => '2026-12-15', 'items' => [['STG-002', 10], ['RAM-001', 15]]],
         ];
 
         $gudang = $this->userId('gudang');
@@ -31,7 +46,7 @@ class DeliverySeeder extends Seeder
             }
 
             $so = $this->db->table('sales_orders')->where('so_number', $d['so'])->get()->getRowArray();
-            // Hapus pengecekan 'Open' yang ketat karena bisa jadi SO sudah Selesai dari iterasi sebelumnya
+            // Pengecekan status 'Open' dilewati karena SO bisa sudah berstatus 'Selesai' pada run berulang
             if (! $so) {
                 throw new RuntimeException("{$d['so']} tidak ada. Jalankan SalesOrderSeeder dulu.");
             }
@@ -84,8 +99,7 @@ class DeliverySeeder extends Seeder
             $this->db->transComplete();
         }
 
-        // ─── TAMBAHKAN BLOK INI ───
-        // Secara otomatis ubah status SO menjadi 'Selesai' jika sisa barangnya sudah 0
+        // Secara otomatis ubah status SO menjadi 'Selesai' jika seluruh itemnya sudah terkirim penuh
         $this->db->query("
             UPDATE sales_orders so
             SET status = 'Selesai', updated_at = NOW()

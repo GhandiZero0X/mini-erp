@@ -11,6 +11,22 @@ class SalesOrderSeeder extends Seeder
     {
         // Item: [kode produk, qty, harga satuan]
         $orders = [
+            // ── OKTOBER 2026 (Setengah Bulan: 05 - 15 Okt) ──────────────────────
+            [
+                'number' => 'SO-202610-0001', 'date' => '2026-10-05', 'customer' => 'CV Cipta Solusi Digital', 'status' => 'Open',
+                'items'  => [['CPU-002', 8, 1900000], ['MB-002', 8, 1700000], ['RAM-002', 12, 820000]],
+            ],
+            [
+                'number' => 'SO-202610-0002', 'date' => '2026-10-10', 'customer' => 'Toko Komputer Maju Jaya', 'status' => 'Open',
+                'items'  => [['PSU-001', 8, 770000], ['CS-001', 8, 650000], ['NET-001', 5, 540000]],
+            ],
+            [
+                'number' => 'SO-202610-0003', 'date' => '2026-10-14', 'customer' => 'Warnet Bintang Net', 'status' => 'Dibatalkan',
+                'cancelled_date' => '2026-10-15', 'cancel_reason' => 'Revisi spesifikasi unit dari pelanggan',
+                'items'  => [['VGA-001', 2, 3650000]],
+            ],
+
+            // ── NOVEMBER 2026 (Setengah Bulan: 13 - 20 Nov) ─────────────────────
             [
                 'number' => 'SO-202611-0001', 'date' => '2026-11-13', 'customer' => 'Toko Komputer Maju Jaya', 'status' => 'Open',
                 'items'  => [['CPU-001', 5, 1950000], ['MB-001', 5, 1750000], ['RAM-001', 10, 420000]],
@@ -27,6 +43,20 @@ class SalesOrderSeeder extends Seeder
                 'number' => 'SO-202611-0004', 'date' => '2026-11-19', 'customer' => 'Warnet Bintang Net', 'status' => 'Dibatalkan',
                 'cancelled_date' => '2026-11-20', 'cancel_reason' => 'Pelanggan membatalkan pesanan',
                 'items'  => [['STG-003', 4, 770000]],
+            ],
+
+            // ── DESEMBER 2026 (Setengah Bulan: 05 - 14 Des) ─────────────────────
+            [
+                'number' => 'SO-202612-0001', 'date' => '2026-12-05', 'customer' => 'PT Mitra Sekolah Teknologi', 'status' => 'Open',
+                'items'  => [['MON-001', 8, 1550000], ['PER-001', 10, 340000], ['NET-002', 4, 1650000]],
+            ],
+            [
+                'number' => 'SO-202612-0002', 'date' => '2026-12-10', 'customer' => 'Kantor Notaris Hartono', 'status' => 'Open',
+                'items'  => [['VGA-001', 6, 3650000], ['CPU-001', 10, 1950000]],
+            ],
+            [
+                'number' => 'SO-202612-0003', 'date' => '2026-12-14', 'customer' => 'Toko Komputer Maju Jaya', 'status' => 'Open',
+                'items'  => [['STG-002', 10, 1300000], ['RAM-001', 15, 420000]],
             ],
         ];
 

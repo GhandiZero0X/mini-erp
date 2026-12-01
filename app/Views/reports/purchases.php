@@ -254,7 +254,7 @@
         <span class="pur-head-ico" aria-hidden="true"><i class="bi bi-bag-check"></i></span>
         <div>
             <h2>Laporan Pembelian</h2>
-            <p>Rangkuman data transaksi pembelian berdasarkan periode.</p>
+            <p>Rangkuman PO berstatus Approved berdasarkan periode (Draft dan Dibatalkan tidak dihitung).</p>
         </div>
     </div>
 

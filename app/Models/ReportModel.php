@@ -8,11 +8,17 @@ use Config\Documents;
 class ReportModel extends Model
 {
     // --- Laporan Pembelian ---
+    /**
+     * Hanya PO berstatus Approved yang dihitung sebagai pembelian.
+     * Draft belum menjadi komitmen (termasuk Auto-PO), Dibatalkan sudah gugur.
+     * total_amount PO sudah net: cancelItem() menghitung ulangnya dari kuantitas efektif.
+     */
     public function purchases(string $start, string $end): array
     {
         return $this->db->table('purchase_orders po')
             ->select('po.po_number, po.po_date, po.status, po.total_amount, s.name AS supplier_name')
             ->join('suppliers s', 's.id = po.supplier_id')
+            ->where('po.status', Documents::PO_APPROVED)
             ->where('po.po_date >=', $start)
             ->where('po.po_date <=', $end)
             ->orderBy('po.po_date', 'DESC')->orderBy('po.id', 'DESC')
@@ -20,11 +26,13 @@ class ReportModel extends Model
     }
 
     // --- Laporan Penjualan ---
+    /** SO yang Dibatalkan tidak ikut daftar maupun total penjualan. */
     public function sales(string $start, string $end): array
     {
         return $this->db->table('sales_orders so')
             ->select('so.so_number, so.so_date, so.status, so.total_amount, c.name AS customer_name')
             ->join('customers c', 'c.id = so.customer_id')
+            ->where('so.status !=', Documents::SO_CANCELLED)
             ->where('so.so_date >=', $start)
             ->where('so.so_date <=', $end)
             ->orderBy('so.so_date', 'DESC')->orderBy('so.id', 'DESC')
@@ -72,8 +80,10 @@ class ReportModel extends Model
             ->where('so.status !=', $cancelled)
             ->where('so.so_date >=', $start)
             ->where('so.so_date <=', $end)
-            ->groupBy(['soi.product_id', 'p.code', 'p.name']) // <-- FIX DI SINI
+            ->groupBy(['soi.product_id', 'p.code', 'p.name'])
             ->orderBy('total_qty', 'DESC')
+            ->orderBy('total_revenue', 'DESC')
+            ->orderBy('p.name', 'ASC')
             ->limit(10)
             ->get()->getResultArray();
     }

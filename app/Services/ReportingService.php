@@ -46,7 +46,7 @@ class ReportingService
         $rows = $errors ? [] : $this->model->purchases($in['start'], $in['end']);
         $total = array_sum(array_column($rows, 'total_amount'));
 
-        return compact('rows', 'filter', 'errors', 'total') + ['filter' => $in];
+        return ['rows' => $rows, 'filter' => $in, 'errors' => $errors, 'total' => $total];
     }
 
     public function salesReport(array $filter): array

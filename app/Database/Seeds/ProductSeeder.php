@@ -9,7 +9,7 @@ use RuntimeException;
 class ProductSeeder extends Seeder
 {
     /** Tanggal stok awal: harus lebih awal dari transaksi pertama (PO-202611-0001 = 2026-11-02). */
-    private const INITIAL_STOCK_DATE = '2026-11-01 08:00:00+07';
+    private const INITIAL_STOCK_DATE = '2026-10-01 08:00:00+07';
 
     public function run()
     {

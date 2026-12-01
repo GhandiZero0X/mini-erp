@@ -254,7 +254,7 @@
         <span class="srep-head-ico" aria-hidden="true"><i class="bi bi-graph-up-arrow"></i></span>
         <div>
             <h2>Laporan Penjualan</h2>
-            <p>Rangkuman data transaksi penjualan berdasarkan periode.</p>
+            <p>Rangkuman SO berdasarkan periode (SO yang Dibatalkan tidak dihitung).</p>
         </div>
     </div>
 

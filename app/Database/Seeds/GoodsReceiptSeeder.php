@@ -11,6 +11,18 @@ class GoodsReceiptSeeder extends Seeder
     {
         // Item: [kode produk, qty diterima]
         $receipts = [
+            // ── OKTOBER 2026 ────────────────────────────────────────────────────
+            // PO-202610-0001 diterima penuh
+            ['number' => 'GR-202610-0001', 'po' => 'PO-202610-0001', 'date' => '2026-10-04', 'items' => [['CPU-002', 10], ['MB-002', 10], ['RAM-002', 15]]],
+            // PO-202610-0002 diterima sebagian
+            ['number' => 'GR-202610-0002', 'po' => 'PO-202610-0002', 'date' => '2026-10-08', 'items' => [['PSU-001', 10], ['CS-001', 10], ['NET-001', 6]]],
+            // GR Oktober dibatalkan
+            [
+                'number' => 'GR-202610-0003', 'po' => 'PO-202610-0002', 'date' => '2026-10-12', 'items' => [['NET-001', 4]],
+                'cancelled_date' => '2026-10-13', 'cancel_reason' => 'Segel kemasan rusak saat pengecekan gudang',
+            ],
+
+            // ── NOVEMBER 2026 ───────────────────────────────────────────────────
             // PO-0001 diterima penuh lewat dua kali penerimaan
             ['number' => 'GR-202611-0001', 'po' => 'PO-202611-0001', 'date' => '2026-11-04', 'items' => [['CPU-001', 12], ['MB-001', 12], ['RAM-001', 25]]],
             ['number' => 'GR-202611-0002', 'po' => 'PO-202611-0001', 'date' => '2026-11-09', 'items' => [['CPU-001', 8], ['MB-001', 8], ['RAM-001', 15]]],
@@ -21,6 +33,12 @@ class GoodsReceiptSeeder extends Seeder
                 'number' => 'GR-202611-0004', 'po' => 'PO-202611-0002', 'date' => '2026-11-11', 'items' => [['PSU-001', 5]],
                 'cancelled_date' => '2026-11-12', 'cancel_reason' => 'Barang rusak saat diterima, dikembalikan ke supplier',
             ],
+
+            // ── DESEMBER 2026 ───────────────────────────────────────────────────
+            // PO-202612-0001 diterima penuh
+            ['number' => 'GR-202612-0001', 'po' => 'PO-202612-0001', 'date' => '2026-12-04', 'items' => [['MON-001', 10], ['PER-001', 15], ['NET-002', 6]]],
+            // PO-202612-0002 diterima sebagian
+            ['number' => 'GR-202612-0002', 'po' => 'PO-202612-0002', 'date' => '2026-12-09', 'items' => [['VGA-001', 6], ['CPU-001', 5]]],
         ];
 
         $gudang = $this->userId('gudang');

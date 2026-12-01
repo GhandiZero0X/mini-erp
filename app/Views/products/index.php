@@ -10,7 +10,7 @@ $perPage = $pager ? ((int) $pager->getPerPage() ?: 10) : 10;
 $page    = $pager ? $pager->getCurrentPage() : 1;
 $offset  = ($page - 1) * $perPage;
 $total   = max($pager ? (int) $pager->getTotal() : 0, $offset + count($rows));
-$colspan = $canWrite ? 7 : 6;
+$colspan = $canWrite ? 8 : 7;
 
 $rupiah = static function ($v): string {
     $n = (float) $v;
@@ -231,21 +231,13 @@ $margin = static function ($buy, $sell): ?float {
     font-weight: 700;
 }
 
-.prd-range {
-    display: inline-flex;
-    align-items: center;
-    gap: .4rem;
+.prd-stock-num {
     font-variant-numeric: tabular-nums;
     font-weight: 700;
     white-space: nowrap;
 }
 
-.prd-range i {
-    color: #b4bacb;
-    font-size: .75rem;
-}
-
-.prd-range .is-none {
+.prd-stock-none {
     color: var(--app-muted);
     font-weight: 600;
     font-size: .8rem;
@@ -475,7 +467,8 @@ $margin = static function ($buy, $sell): ?float {
                     <th style="width: 150px;">Kode</th>
                     <th>Produk</th>
                     <th>Satuan</th>
-                    <th>Batas Stok</th>
+                    <th class="text-end">Stok Min</th>
+                    <th class="text-end">Stok Max</th>
                     <th class="text-end">Harga Beli</th>
                     <th class="text-end">Harga Jual</th>
                     <?php if ($canWrite): ?>
@@ -528,16 +521,15 @@ $margin = static function ($buy, $sell): ?float {
                         <?php endif; ?>
                     </td>
                     <td data-th="Satuan"><span class="prd-unit"><?= esc($row['unit_code'] ?? '-') ?></span></td>
-                    <td data-th="Batas Stok">
-                        <span class="prd-range" title="Minimum &rarr; Maksimum">
-                            <span><?= $min ?></span>
-                            <i class="bi bi-arrow-right"></i>
-                            <?php if ($max !== null): ?>
-                            <span><?= $max ?></span>
-                            <?php else: ?>
-                            <span class="is-none">tanpa batas</span>
-                            <?php endif; ?>
-                        </span>
+                    <td class="text-end" data-th="Stok Min">
+                        <span class="prd-stock-num"><?= $min ?></span>
+                    </td>
+                    <td class="text-end" data-th="Stok Max">
+                        <?php if ($max !== null): ?>
+                        <span class="prd-stock-num"><?= $max ?></span>
+                        <?php else: ?>
+                        <span class="prd-stock-none">Tanpa batas</span>
+                        <?php endif; ?>
                     </td>
                     <td class="text-end" data-th="Harga Beli">
                         <span class="prd-price"><?= esc($rupiah($row['purchase_price'])) ?></span>
