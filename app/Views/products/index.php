@@ -20,12 +20,6 @@ $rupiah = static function ($v): string {
 };
 // Warna kategori konsisten dengan halaman Kategori (nama sama = warna sama)
 $tone = static fn (string $n): int => abs(crc32(mb_strtolower(trim($n)))) % 6;
-// Margin dari harga beli ke harga jual (persen); null bila harga beli 0
-$margin = static function ($buy, $sell): ?float {
-    $b = (float) $buy;
-
-    return $b > 0 ? (((float) $sell - $b) / $b) * 100 : null;
-};
 ?>
 <?= $this->section('content') ?>
 
@@ -248,22 +242,6 @@ $margin = static function ($buy, $sell): ?float {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-}
-
-.prd-margin {
-    display: block;
-    margin-top: .1rem;
-    font-size: .72rem;
-    font-weight: 700;
-    color: var(--app-muted);
-}
-
-.prd-margin.is-up {
-    color: #0f8a5c;
-}
-
-.prd-margin.is-down {
-    color: #b91c1c;
 }
 
 /* Tombol aksi berikon */
@@ -512,8 +490,6 @@ $margin = static function ($buy, $sell): ?float {
                     $cat    = (string) ($row['category_name'] ?? '');
                     $min    = (int) ($row['min_stock'] ?? 0);
                     $max    = $row['max_stock'] !== null ? (int) $row['max_stock'] : null;
-                    $mg     = $showPrices ? $margin($row['purchase_price'], $row['selling_price']) : null;
-                    $mgCls  = $mg === null ? '' : ($mg > 0 ? ' is-up' : ($mg < 0 ? ' is-down' : ''));
                     $label  = (string) $row['code'] . ' - ' . (string) $row['name'];
                     ?>
                 <tr>
@@ -541,10 +517,6 @@ $margin = static function ($buy, $sell): ?float {
                     </td>
                     <td class="text-end" data-th="Harga Jual">
                         <span class="prd-price"><?= esc($rupiah($row['selling_price'])) ?></span>
-                        <?php if ($mg !== null): ?>
-                        <span class="prd-margin<?= $mgCls ?>">Margin
-                            <?= ($mg > 0 ? '+' : '') . number_format($mg, 1, ',', '.') ?>%</span>
-                        <?php endif; ?>
                     </td>
                     <?php endif; ?>
                     <?php if ($canWrite): ?>
