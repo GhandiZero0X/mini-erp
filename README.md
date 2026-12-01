@@ -38,8 +38,8 @@ dokumen SRS Mini ERP (Inventory & Sales Management System), lihat bagian [Dokume
 Alur utama:
 
 ```
-Purchase Order (Draft -> Approved) -> Goods Receipt -> stok bertambah
-Sales Order (Open)                 -> Delivery      -> stok berkurang
+Purchase Order (Draft -> Approved) -> Goods Receipt             -> stok bertambah
+Sales Order (Open -> Selesai)      -> Delivery (Aktif/Terjadwal)-> stok berkurang
 ```
 
 ## Fitur
@@ -47,33 +47,34 @@ Sales Order (Open)                 -> Delivery      -> stok berkurang
 | Modul | Isi |
 |---|---|
 | Autentikasi | Login, logout, penguncian akun setelah 5 kali gagal (15 menit), sesi berakhir setelah 30 menit tidak aktif, proteksi CSRF |
-| Master Data | Kategori, Produk (dengan `min_stock` dan `max_stock` opsional), Supplier, Customer |
-| Purchasing | Purchase Order (Draft/Approved) dengan persetujuan Manajer, validasi kapasitas terhadap `max_stock`, Goods Receipt (penerimaan bertahap), pembatalan PO dan GR |
-| Sales | Sales Order, Delivery (pengiriman bertahap), pembatalan SO dan Delivery |
-| Inventory | Stok per produk, histori mutasi stok |
-| Dashboard Purchasing | Widget produk yang perlu dipesan ulang (dengan tombol **Buat PO**) dan widget produk yang stoknya mendekati batas atas (`max_stock`) |
-| Laporan | Pembelian, penjualan, stok, dan 10 produk terlaris |
-| Administrasi | Kelola akun pengguna: tambah, ubah peran, aktif/nonaktif, reset password, buka kunci |
+| Master Data | Kategori (dengan kode awalan unik dan deskripsi), Satuan (khusus Admin), Produk (kode otomatis dari awalan kategori, `min_stock` dan `max_stock` opsional, harga beli/jual hanya tampil untuk peran dengan hak ubah), Supplier, Customer, validasi input aman (`InputGuard`) & penghitung karakter |
+| Purchasing | Purchase Order (`Draft`/`Approved`/`Dibatalkan`), ubah PO `Draft`, persetujuan PO dan pembatalan sisa item sebagian (*short-close*) oleh Manajer, otorisasi Manajer saat mengubah harga satuan, peringatan kapasitas `max_stock` (bawaan berupa peringatan; dapat dijadikan batas keras lewat konfigurasi), Goods Receipt (penerimaan bertahap), pembatalan PO dan GR |
+| Sales | Sales Order (`Open`/`Selesai`/`Dibatalkan`), ubah SO `Open` (selama belum ada Delivery aktif), otorisasi Manajer saat mengubah harga satuan, pembuatan PO `Draft` otomatis (*Auto-PO*) jika stok kurang, Delivery (pengiriman bertahap, status `Aktif` atau `Terjadwal` untuk tanggal mendatang beserta aktivasinya, penutupan SO otomatis ke `Selesai`), pembatalan SO dan Delivery |
+| Inventory | Stok per produk (dengan filter kategori), histori mutasi stok lengkap dengan saldo awal, masuk/keluar, dan saldo akhir per baris mutasi |
+| Dashboard per Peran | Filter periode (`Hari Ini`, `Minggu Ini`, `Bulan Ini`, `Tahun Ini`), kartu KPI, grafik tren & kategori, serta panel khusus peran (termasuk widget Purchasing untuk produk perlu dipesan ulang dengan tombol **Buat PO** dan produk mendekati `max_stock`) |
+| Laporan | Pembelian (PO `Approved`), penjualan (SO selain `Dibatalkan`), stok (filter kategori), dan 10 produk terlaris, dilengkapi unduh Excel (`.xlsx`) dua sheet (*Laporan* + *Grafik* native Excel) |
+| Administrasi | Kelola akun pengguna (tambah, ubah nama/peran dengan penguncian peran Admin, aktif/nonaktif, reset password, buka kunci) dan **History Data** (*audit log* `master_logs` read-only khusus Admin untuk perubahan master data) |
 
 ## Teknologi
 
-- **Framework:** CodeIgniter 4 (pola MVC, logika bisnis di folder `Services`)
+- **Framework:** CodeIgniter 4 (`^4.7`, pola MVC, logika bisnis di folder `app/Services`)
 - **Database:** PostgreSQL
-- **Tampilan:** Bootstrap 5.3 dan Bootstrap Icons (dimuat dari CDN, jadi perlu koneksi internet saat membuka halaman)
-- **Bahasa:** PHP 8.5.12
+- **Ekspor Excel:** PhpSpreadsheet (`phpoffice/phpspreadsheet` `^5.12`)
+- **Tampilan:** Bootstrap 5.3.3, Bootstrap Icons 1.11.3, Google Fonts (*Plus Jakarta Sans*), Tom Select 2.3.1, dan Chart.js 4.4.1 (dimuat dari CDN, jadi perlu koneksi internet saat membuka halaman)
+- **Bahasa:** PHP `^8.2` (teruji pada PHP 8.5.12)
 
 ## Kebutuhan Sistem
 
 | Komponen | Versi / Keterangan |
 |---|---|
-| PHP | 8.5.12 |
-| Ekstensi PHP | `intl`, `mbstring`, `json`, `pgsql` (`pdo_pgsql` opsional), serta `zip` (dipakai Composer untuk mengunduh paket) |
-| PostgreSQL | 18.7 |
-| Composer | 2.11.2, membutuhkan koneksi internet untuk mengunduh paket |
+| PHP | `^8.2` (teruji pada 8.5.12) |
+| Ekstensi PHP | `intl`, `mbstring`, `json`, `pgsql` (`pdo_pgsql` opsional), `zip` (untuk Composer & file `.xlsx`), `gd` / `xml` / `dom` (PhpSpreadsheet & PHPUnit), serta `curl` (untuk pengujian konkurensi) |
+| PostgreSQL | Teruji pada 18.7 |
+| Composer | Teruji pada 2.11.2, membutuhkan koneksi internet untuk mengunduh paket |
 | Browser | Edge, Chrome, atau Firefox versi terbaru |
 
 > Pengguna XAMPP: buka `php.ini` (lewat tombol **Config** pada modul Apache di XAMPP Control Panel),
-> hilangkan tanda `;` di depan `extension=intl`, `extension=pgsql`, dan `extension=zip`,
+> hilangkan tanda `;` di depan `extension=intl`, `extension=pgsql`, `extension=zip`, dan `extension=gd`,
 > lalu simpan dan mulai ulang Apache.
 >
 > Perhatikan: perintah `php` di terminal bisa memakai file `php.ini` yang berbeda dari Apache.
@@ -90,7 +91,7 @@ Sebelum `composer install`, pastikan ekstensi PHP yang dibutuhkan sudah aktif (l
 php -m
 ```
 
-Daftar yang muncul harus memuat `intl`, `mbstring`, `pgsql`, dan `zip`. Kalau ada yang belum
+Daftar yang muncul harus memuat `intl`, `mbstring`, `pgsql`, `zip`, dan `gd`. Kalau ada yang belum
 muncul, aktifkan di `php.ini` lalu buka terminal baru.
 
 ```bash
@@ -128,8 +129,8 @@ database.default.port = 5432
 database.default.charset = utf8
 database.default.DBCollat =
 
-# Opsional: password awal akun seeder (bawaan: Password123!)
-# seed.defaultPassword = 'isi-sendiri'
+# Disarankan diisi eksplisit untuk password awal akun seeder
+seed.defaultPassword = 'Password123!'
 ```
 
 File `.env` berisi rahasia dan **tidak boleh** di-commit. Pastikan `.gitignore` memuat baris `.env`.
@@ -145,7 +146,7 @@ public string $appTimezone = 'Asia/Jakarta';
 Tanpa ini, jam dokumen tampil dalam UTC (selisih 7 jam) dan tanggal bawaan di form bisa mundur sehari
 pada dini hari.
 
-### 5. Jalankan migrasi (membuat 17 tabel)
+### 5. Jalankan migrasi (membuat 18 tabel)
 
 ```bash
 php spark migrate
@@ -160,9 +161,8 @@ php spark db:seed DatabaseSeeder
 `DatabaseSeeder` mengisi:
 
 - 5 peran dan 5 akun pengguna
-- 10 kategori, 16 produk, 5 supplier, 5 customer
-- **Data transaksi contoh** (PO, Goods Receipt, Sales Order, Delivery) lengkap dengan stok dan histori
-  mutasinya, termasuk contoh dokumen yang dibatalkan
+- 10 kategori, 5 satuan (`PCS`, `KG`, `BOX`, `LTR`, `MTR`), 16 produk beserta stok awalnya, 5 supplier, dan 5 customer
+- **Data transaksi contoh periode Oktober–Desember 2026** (PO, Goods Receipt, Sales Order, Delivery) lengkap dengan stok, histori mutasi, dan log perubahan master data (`master_logs`), termasuk contoh dokumen yang dibatalkan serta verifikasi otomatis sinkronisasi stok
 
 ### 7. Jalankan aplikasi
 
@@ -174,7 +174,9 @@ Buka `http://localhost:8080` lalu login dengan salah satu akun di bawah.
 
 ## Akun Awal
 
-Semua akun memakai password awal **`Password123!`** (atau nilai `seed.defaultPassword` di `.env`).
+Jika `seed.defaultPassword` di `.env` diisi `'Password123!'`, semua akun memakai password tersebut
+(catatan: di `UserSeeder.php`, nilai bawaan bila `seed.defaultPassword` tidak diatur di `.env`
+adalah `' Password123!'` dengan satu spasi di depan).
 
 | Username | Peran |
 |---|---|
@@ -191,91 +193,101 @@ Semua akun memakai password awal **`Password123!`** (atau nilai `seed.defaultPas
 
 | Fitur | Admin | Purchasing | Gudang | Sales | Manajer |
 |---|:---:|:---:|:---:|:---:|:---:|
-| Master data | Ubah | Lihat | - | Lihat | - |
+| Master data (Kategori, Produk, Supplier, Customer) | Ubah | Lihat | - | Lihat | - |
+| Master satuan (`units`) | Ubah | - | - | - | - |
 | Kelola pengguna | Ubah | - | - | - | - |
-| Purchase Order | - | Ubah (tanpa approve) | Lihat | - | Lihat, Approve |
-| Goods Receipt | - | - | Ubah | - | - |
-| Sales Order | - | - | Lihat | Ubah | - |
-| Delivery | - | - | Ubah | - | - |
+| History Data Master (`master-logs`) | Lihat | - | - | - | - |
+| Purchase Order | - | Ubah, Batal (tanpa approve) | Lihat | - | Lihat, Approve, Batal Item |
+| Goods Receipt | - | - | Ubah, Batal | - | - |
+| Sales Order | - | - | Lihat | Ubah, Batal | - |
+| Delivery | - | - | Ubah, Aktifkan, Batal | - | - |
 | Stok produk | Lihat | - | Lihat | Lihat | Lihat |
 | Histori mutasi | Lihat | - | Lihat | - | Lihat |
-| Laporan | Sesuai peran | Pembelian | Stok | Penjualan, stok | Semua |
+| Laporan | Semua | Pembelian | Stok | Penjualan, Stok | Semua |
 
-> Catatan: peran **Manajer** pada Purchase Order mengikuti SRS (FR-09, BR-13). Sesuaikan tabel ini
-> bila `app/Config/Auth.php` berbeda.
-
-Hak akses diperiksa di sisi server pada setiap permintaan, bukan hanya dengan menyembunyikan menu.
-Aturan lengkapnya ada di `app/Config/Auth.php`.
+Catatan tambahan:
+- Pada daftar **Produk**, harga beli dan harga jual hanya ditampilkan kepada pengguna dengan hak ubah (`master_data` level `W`, yaitu Admin).
+- Hak akses diperiksa di sisi server pada setiap permintaan (`AuthFilter`), bukan hanya dengan menyembunyikan menu. Aturan lengkapnya ada di `app/Config/Auth.php`.
 
 ## Aturan Bisnis Penting
 
-- **Dokumen transaksi tidak pernah dihapus.** PO, Goods Receipt, Sales Order, dan Delivery dikoreksi
-  dengan pembatalan (disertai alasan wajib), lalu dokumen baru dibuat. Dokumen tidak dapat diedit setelah
-  disimpan. Master data hanya bisa dihapus selama belum dipakai transaksi.
-- **Stok hanya berubah lewat `StockService`.** Setiap perubahan selalu menulis catatan di
-  `stock_movements` dan memperbarui saldo di `stock_balances` dalam satu database transaction.
-  Bila ada langkah yang gagal, seluruh transaksi di-rollback.
-- **Stok tidak boleh negatif.** Delivery dan pembatalan Goods Receipt ditolak bila stok tidak cukup.
-  Pengiriman bersamaan untuk produk yang sama diamankan dengan row lock (`SELECT ... FOR UPDATE`).
-- **PO Draft tidak mengubah stok.** Hanya PO berstatus Approved yang bisa diterima barangnya.
-- **PO harus disetujui orang lain.** Pembuat PO tidak boleh menyetujui PO miliknya sendiri; hanya
-  Manajer yang dapat menyetujui, dan PO yang sudah Approved tidak dapat disetujui ulang.
-- **Kapasitas PO dibatasi `max_stock`.** Jumlah PO baru tidak boleh melebihi sisa kapasitas
-  (`max_stock` - stok - PO Draft/Approved yang belum diterima). Produk tanpa `max_stock` tidak dibatasi.
-- **Sales Order boleh melebihi stok, Delivery tidak.** SO tetap tersimpan dengan peringatan stok kurang;
-  stok baru diperiksa dan dikurangi saat Delivery.
-- **Penerimaan dan pengiriman bertahap.** Sisa kuantitas tidak disimpan, tetapi dihitung dari dokumen
-  Goods Receipt atau Delivery yang berstatus Aktif.
-- **Pembatalan berurutan.** PO dengan Goods Receipt aktif tidak bisa dibatalkan, begitu juga SO dengan
-  Delivery aktif. Batalkan Goods Receipt atau Delivery-nya lebih dulu.
-- **Nomor dokumen otomatis:** `PO-YYYYMM-0001`, `GR-YYYYMM-0001`, `SO-YYYYMM-0001`, `DL-YYYYMM-0001`.
-- **Total dihitung di server** dari kuantitas x harga satuan, bukan dari nilai kiriman form.
+- **Dokumen transaksi tidak pernah dihapus.** PO, Goods Receipt, Sales Order, dan Delivery dikoreksi dengan pembatalan (disertai alasan wajib). PO berstatus `Draft` masih dapat diubah; SO berstatus `Open` dan belum memiliki Delivery aktif juga dapat diubah (item yang pernah masuk riwayat Delivery tidak dapat dihapus). Master data hanya bisa dihapus selama belum dipakai transaksi, dan setiap perubahan master data tercatat ke `master_logs`.
+- **Stok hanya berubah lewat `StockService`.** Setiap perubahan selalu menulis catatan di `stock_movements` dan memperbarui saldo di `stock_balances` dalam satu database transaction. Bila ada langkah yang gagal, seluruh transaksi di-rollback.
+- **Stok tidak boleh negatif.** Delivery (baik berstatus `Aktif` maupun `Terjadwal`) dan pembatalan Goods Receipt ditolak bila stok tidak cukup. Pengiriman bersamaan untuk produk yang sama diamankan dengan row lock (`SELECT ... FOR UPDATE`).
+- **PO Draft tidak mengubah stok.** Hanya PO berstatus `Approved` yang bisa diterima barangnya melalui Goods Receipt.
+- **Persetujuan dan penutupan sebagian PO.** Hanya Manajer (`po_approve`) yang dapat menyetujui PO `Draft` maupun membatalkan sebagian sisa kuantitas item (*short-close*) pada PO `Approved`. PO yang sudah `Approved` tidak dapat disetujui ulang.
+- **Otorisasi perubahan harga satuan.** Pada form PO dan SO, bila harga satuan diubah sehingga berbeda dari harga master produk (atau harga tersimpan saat mengedit), pengguna wajib memasukkan kredensial username dan password Manajer aktif yang diverifikasi oleh `PriceAuthorizationService` tanpa mengubah sesi login.
+- **Kapasitas `max_stock` pada PO dapat dikonfigurasi.** Secara bawaan (`Config\Purchasing::$enforceMaxStock = false`), pemesanan yang melebihi `max_stock` hanya memunculkan peringatan di form dan PO tetap dapat disimpan. Jika diubah menjadi `true`, PO ditolak saat melebihi sisa kapasitas (`max_stock` - stok - PO Draft/Approved yang belum diterima). Produk tanpa `max_stock` tidak dibatasi.
+- **Sales Order boleh melebihi stok & Auto-PO.** SO tetap tersimpan dengan penanda stok kurang; jika stok fisik kurang saat SO dibuat (dan data supplier tersedia), sistem otomatis membuat PO `Draft` (`AUTO-PO`) sebesar kekurangannya. Stok baru diperiksa dan dikurangi saat Delivery.
+- **Penerimaan dan pengiriman bertahap serta pengiriman terjadwal.** Sisa kuantitas dihitung dari dokumen Goods Receipt (`Aktif`) atau Delivery (`Aktif` dan `Terjadwal`). Delivery dengan tanggal setelah hari ini berstatus `Terjadwal` (stok langsung dipotong saat pembuatan, dan dapat diaktifkan menjadi `Aktif` tanpa memotong stok ulang). Saat seluruh item SO terkirim, status SO otomatis menjadi `Selesai`.
+- **Pembatalan berurutan.** PO dengan Goods Receipt aktif tidak bisa dibatalkan seluruhnya, begitu juga SO dengan Delivery aktif. Batalkan Goods Receipt atau Delivery-nya lebih dulu.
+- **Nomor dokumen dan kode produk otomatis:** dokumen memakai format `PO-YYYYMM-0001`, `GR-YYYYMM-0001`, `SO-YYYYMM-0001`, `DL-YYYYMM-0001`; kode produk dibuat otomatis dari kode kategori + nomor urut (misalnya `CPU-001`).
+- **Total dihitung di server** dari kuantitas × harga satuan (pada PO mengikuti kuantitas efektif setelah *short-close*), bukan dari nilai kiriman form.
 
 ## Struktur Proyek
 
 ```
 app/
   Config/        Auth (hak akses dan menu), Documents (status dan awalan nomor),
-                 Master dan Purchasing (pesan), Routes, Filters
-  Controllers/   Tipis: menerima request, memanggil Service, memilih View
-  Services/      Logika bisnis dan validasi (StockService, DocumentNumberService, dst.)
-  Models/        Akses data, query berparameter
+                 Inventory, Master, Purchasing, Reporting, Sales, Routes, Filters
+  Controllers/   Tipis: menerima request, memanggil Service/Model, memilih View
+  Services/      Logika bisnis dan validasi (StockService, DocumentNumberService,
+                 PriceAuthorizationService, PurchaseOrderService, SalesOrderService, dst.)
+  Models/        Akses data, query berparameter (termasuk MasterLogHistoryModel, UnitModel)
   Filters/       AuthFilter dan GuestFilter
   Helpers/       auth_helper dan format_helper (Rupiah, tanggal, label status)
-  Exceptions/    Exception khusus aplikasi
+  Exceptions/    Exception khusus aplikasi (InsufficientStockException)
   Language/      File bahasa (pesan)
-  Libraries/     Library pendukung
+  Libraries/     DashboardStats, InputGuard, MasterLogger, ReportWorkbook
   ThirdParty/    Kode pihak ketiga
-  Views/         Template Bootstrap (layouts/main sebagai kerangka bersama)
+  Views/         Template Bootstrap (layouts/main, partials/char_counter, master_logs, units, dst.)
   Database/
-    Migrations/  17 tabel (roles sampai stock_movements)
+    Migrations/  18 tabel (roles sampai stock_movements, termasuk units dan master_logs)
     Seeds/       Data awal dan data contoh
 public/
   img/Logo.png   Logo aplikasi
 dokumen_analisis/
   BRD/           Business Requirements Document
-  SRS/           Software Requirements Specification
-  Test Case/     Skenario pengujian
+  Ppt/           Slide presentasi NDT Mini ERP
+  SRS/           Software Requirements Specification & diagram (Activity, DFD, ERD, Use Case)
+  Test Case/     Workbook skenario pengujian & Dokumentasi Bukti TestCase
+postman/         Koleksi request Postman (Mini ERP) dan global workspace
+tests/           Pengujian PHPUnit (termasuk DeliveryConcurrencyTest)
 ```
 
 ## Dokumentasi
 
-Dokumen analisis ada di folder `dokumen_analisis/`:
+Dokumen analisis dan pendukung tersedia di folder `dokumen_analisis/` dan `postman/`:
 
 | Dokumen | Lokasi | Isi |
 |---|---|---|
-| BRD | `dokumen_analisis/BRD/` | Kebutuhan bisnis |
-| SRS | `dokumen_analisis/SRS/` | Kebutuhan fungsional dan non-fungsional (FR, BR, VR, NFR) |
-| Test Case | `dokumen_analisis/Test Case/` | 35 skenario uji (TC-01 sampai TC-35) |
+| BRD | `dokumen_analisis/BRD/` | Kebutuhan bisnis (`BRD_mini_erp.docx`, `BRD_mini_erp_Revisi.docx`) |
+| SRS | `dokumen_analisis/SRS/` | Kebutuhan fungsional dan non-fungsional (FR, BR, VR, NFR), buku tugas, serta diagram Activity, DFD, ERD, dan Use Case |
+| Test Case | `dokumen_analisis/Test Case/` | 37 skenario uji (`TC-01` sampai `TC-37`) di `Test_Case_Mini_ERP.xlsx` dan bukti tangkapan layar di `Dokumentasi Bukti TestCase/` |
+| Presentasi | `dokumen_analisis/Ppt/` | Slide presentasi aplikasi NDT Mini ERP |
+| Postman | `postman/` | Koleksi API/route Postman per modul (`Auth`, `Master Data`, `Pembelian`, `Penjualan`, `Inventory`, `Report`) |
 
 ## Pengujian
 
-Pengujian dilakukan secara manual mengikuti 35 skenario di folder `Test Case`. Tiap skenario memuat
-langkah uji, hasil yang diharapkan, hasil aktual, bukti, dan status, serta merujuk ke kode kebutuhan
-di SRS (misalnya FR-10, BR-03). Skenario mencakup stok, approval PO, pembatalan dokumen, concurrency,
-laporan, hak akses, penguncian akun, session timeout, dan proteksi CSRF.
+### 1. Pengujian Manual
+
+Pengujian fungsional dilakukan mengikuti 37 skenario (`TC-01` sampai `TC-37`) pada `dokumen_analisis/Test Case/Test_Case_Mini_ERP.xlsx` beserta bukti pengujian di `dokumen_analisis/Test Case/Dokumentasi Bukti TestCase/`. Tiap skenario merujuk ke kebutuhan pada SRS dan mencakup alur stok, approval & *short-close* PO, otorisasi harga, pembatalan dokumen, laporan & ekspor Excel, hak akses, riwayat data master, penguncian akun, *session timeout*, dan proteksi CSRF.
 
 Jalankan `php spark db:seed DatabaseSeeder` terlebih dahulu agar data contoh tersedia.
+
+### 2. Pengujian Otomatis (PHPUnit & Konkurensi)
+
+Suite pengujian PHPUnit dapat dijalankan dengan:
+
+```bash
+composer test
+```
+
+Untuk pengujian konkurensi pengiriman barang (`tests/Concurrency/DeliveryConcurrencyTest.php`), jalankan server aplikasi terlebih dahulu (`php spark serve`) dan sesuaikan parameter data/akun di file test tersebut sebelum menjalankan:
+
+```bash
+vendor/bin/phpunit tests/Concurrency/DeliveryConcurrencyTest.php
+```
 
 ## Backup dan Restore Database
 
@@ -304,12 +316,13 @@ bandingkan jumlah data dan saldo stok dengan database asal.
 | `could not find driver` | Ekstensi `pgsql` belum aktif di `php.ini` |
 | Composer: `zip extension and unzip/7z commands are both missing` | Aktifkan `extension=zip` di `php.ini`, buka terminal baru, lalu ulangi `composer install` |
 | Error `intl` saat `composer install` atau `spark` | Aktifkan `extension=intl` di `php.ini` |
+| Gagal ekspor Excel (`.xlsx`) | Pastikan ekstensi `zip`, `gd`, dan `xml` aktif di `php.ini` |
 | `password authentication failed` | Periksa `username` dan `password` di `.env` |
 | Tabel tidak ditemukan | Jalankan `php spark migrate` |
-| Tidak bisa login | Jalankan `php spark db:seed UserSeeder`. Akun yang terkunci bisa dibuka Admin lewat menu Pengguna |
+| Tidak bisa login dengan akun seeder | Jalankan `php spark db:seed UserSeeder`. Pastikan `seed.defaultPassword` sudah diatur di `.env` (jika belum, bawaan `UserSeeder.php` memiliki spasi di depan `' Password123!'`). Akun yang terkunci bisa dibuka Admin lewat menu Pengguna |
 | Request POST ditolak HTTP 403 | Token CSRF tidak terkirim atau kedaluwarsa. Muat ulang halaman lalu kirim ulang form |
 | Alamat mengandung `index.php` | Ubah `public string $indexPage = '';` di `app/Config/App.php` |
-| Ingin login dua akun di dua tab | Cookie sesi dipakai bersama satu browser. Pakai jendela incognito, browser lain, atau host berbeda (`localhost` dan `127.0.0.1`, tambahkan keduanya di `$allowedHostnames` pada `App.php`) |
+| Ingin login dua akun di dua tab | Cookie sesi dipakai bersama satu browser. Pakai jendela incognito, browser lain, atau host berbeda (`localhost` dan `127.0.0.1`, keduanya sudah terdaftar di `$allowedHostnames` pada `App.php`) |
 | `127.0.0.1` tidak bisa dibuka | Jalankan `php spark serve --host 0.0.0.0` |
 | Logo tidak muncul | Pastikan file ada di `public/img/Logo.png` (huruf besar `L`) lalu tekan `Ctrl+F5` |
 
