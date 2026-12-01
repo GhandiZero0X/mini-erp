@@ -168,11 +168,14 @@ class PurchaseOrderModel extends Model
                     u.code AS unit,
                     poi.quantity, poi.cancelled_qty, poi.unit_price, poi.subtotal,
                     poi.cancel_reason, poi.cancelled_at, xu.full_name AS cancelled_by_name,
+                    poi.price_master, poi.price_approved_by, poi.price_approved_at,
+                    pu.full_name AS price_approved_by_name,
                     {$received} AS received
             FROM purchase_order_items poi
             JOIN products p ON p.id = poi.product_id
             JOIN units u ON u.id = p.unit_id
             LEFT JOIN users xu ON xu.id = poi.cancelled_by
+            LEFT JOIN users pu ON pu.id = poi.price_approved_by
             WHERE poi.purchase_order_id = ?
             ORDER BY poi.id",
             [$poId]
@@ -255,6 +258,19 @@ class PurchaseOrderModel extends Model
         return array_map(static fn ($r) => (int) $r['id'], $rows);
     }
 
+    /** @return array<int,string> product_id => harga beli master */
+    public function purchasePrices(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = $this->db->table('products')->select('id, purchase_price')->whereIn('id', $ids)->get()->getResultArray();
+
+        return array_column($rows, 'purchase_price', 'id');
+    }
+
     /**
      * Simpan header + seluruh item dalam satu transaction (BR-08). Nomor PO dibuat di dalam
      * transaction yang sama agar aman dari nomor ganda. Gagal di mana pun = rollback penuh.
@@ -281,11 +297,7 @@ class PurchaseOrderModel extends Model
             $id = (int) $row['id'];
 
             foreach ($items as $it) {
-                $this->run(
-                    'INSERT INTO purchase_order_items (purchase_order_id, product_id, quantity, unit_price, subtotal)
-                     VALUES (?, ?, ?, ?, ?)',
-                    [$id, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal']]
-                );
+                $this->insertItem($id, $it);
             }
 
             $this->db->transCommit();
@@ -551,11 +563,7 @@ class PurchaseOrderModel extends Model
 
             // 3. Masukkan Item Baru
             foreach ($items as $it) {
-                $this->run(
-                    'INSERT INTO purchase_order_items (purchase_order_id, product_id, quantity, unit_price, subtotal)
-                     VALUES (?, ?, ?, ?, ?)',
-                    [$id, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal']]
-                );
+                $this->insertItem($id, $it);
             }
 
             $this->db->transCommit();
@@ -564,6 +572,20 @@ class PurchaseOrderModel extends Model
             $this->db->transRollback();
             throw $e;
         }
+    }
+
+    private function insertItem(int $poId, array $it): void
+    {
+        $this->run(
+            'INSERT INTO purchase_order_items
+                (purchase_order_id, product_id, quantity, unit_price, subtotal,
+                 price_master, price_approved_by, price_approved_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $poId, $it['product_id'], $it['quantity'], $it['unit_price'], $it['subtotal'],
+                $it['price_master'] ?? null, $it['price_approved_by'] ?? null, $it['price_approved_at'] ?? null,
+            ]
+        );
     }
 
     /** Jalankan query; bila driver mengembalikan false (DBDebug mati), ubah menjadi exception agar rollback. */

@@ -1,6 +1,7 @@
 <?php
 /**
- * UI-08 Form Purchase Order. Variabel: $title, $suppliers, $products, $action, $today, $errors, $old, $preselect.
+ * UI-08 Form Purchase Order. Variabel: $title, $suppliers, $products, $action, $today, $errors, $old, $preselect,
+ * $savedPrices (product_id => harga tersimpan; kosong saat membuat PO).
  */
 $this->extend('layouts/main');
 
@@ -10,6 +11,7 @@ $oldRows     = (isset($old['items']) && is_array($old['items'])) ? $old['items']
 $rowErrors   = (isset($errors['item_rows']) && is_array($errors['item_rows'])) ? $errors['item_rows'] : [];
 $cannotSave  = $suppliers === [] || $products === [];
 $preselect   = $preselect ?? null;
+$savedPrices = $savedPrices ?? [];
 
 $priceText = static function ($v): string {
     $v = (string) $v;
@@ -328,6 +330,17 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
     font-weight: 600;
 }
 
+.pof-auth {
+    background: #fffbeb;
+}
+
+.pof-price-note {
+    font-size: .74rem;
+    text-align: right;
+    color: #946500;
+    font-weight: 600;
+}
+
 .pof-cap-warn {
     color: #946500;
     font-weight: 600;
@@ -444,6 +457,34 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
             </button>
         </section>
 
+        <!-- 3. Otorisasi Manajer: tampil hanya bila ada harga satuan yang diubah -->
+        <section class="pof-sec pof-auth d-none" id="managerAuth">
+            <div class="pof-sec-head">
+                <span class="pof-sec-ico"><i class="bi bi-shield-lock"></i></span>
+                <div>
+                    <h3>Otorisasi Manajer</h3>
+                    <p>Ada harga satuan yang diubah. Minta Manajer mengisi akunnya sebelum menyimpan.</p>
+                </div>
+            </div>
+
+            <?= $err('manager_auth') ?>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="manager_username" class="form-label">Username Manajer <span
+                            class="text-danger">*</span></label>
+                    <input type="text" id="manager_username" name="manager_username" maxlength="50" autocomplete="off"
+                        class="form-control<?= $cls('manager_auth') ?>" disabled>
+                </div>
+                <div class="col-md-6">
+                    <label for="manager_password" class="form-label">Password Manajer <span
+                            class="text-danger">*</span></label>
+                    <input type="password" id="manager_password" name="manager_password" maxlength="72"
+                        autocomplete="new-password" class="form-control<?= $cls('manager_auth') ?>" disabled>
+                </div>
+            </div>
+        </section>
+
         <div class="pof-total-row">
             <span class="pof-total-label">Total Pesanan</span>
             <span class="pof-total-value" id="grandTotal">Rp 0</span>
@@ -476,6 +517,7 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
                 class="form-control form-control-sm text-end js-price" name="items[__IDX__][unit_price]"
                 placeholder="0">
             <div class="invalid-feedback d-block js-err-unit_price"></div>
+            <div class="pof-price-note js-price-note"></div>
         </td>
         <td class="text-end text-nowrap fw-bold js-subtotal">Rp 0</td>
         <td class="text-center">
@@ -498,6 +540,9 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
         <?= json_encode($rowErrors, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
     var preselect =
         <?= json_encode($preselect, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+    var savedPrices =
+        <?= json_encode((object) $savedPrices, $jsonFlags) ?>;
+    var authBox = document.getElementById('managerAuth');
     var nextIdx = 0;
 
     // Produk: dikirim sekali dari server, dicari berdasarkan id
@@ -543,6 +588,45 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
             total += c;
         });
         totalCell.textContent = rupiah(total);
+        syncAuth();
+    }
+
+    function toCents(v) {
+        v = String(v).trim();
+        return /^\d+(\.\d{1,2})?$/.test(v) ? Math.round(parseFloat(v) * 100) : null;
+    }
+
+    // Harga acuan: harga tersimpan di PO (saat edit), jika tidak ada pakai harga master
+    function referencePrice(p) {
+        return savedPrices[p.id] !== undefined ? priceText(savedPrices[p.id]) : p.price;
+    }
+
+    function priceText(v) {
+        return String(v).replace(/\.00$/, '');
+    }
+
+    // Hanya untuk tampilan; keputusan sebenarnya diperiksa ulang di server
+    function isPriceChanged(tr) {
+        var p = selectedProduct(tr);
+        if (!p) return false;
+        var c = toCents(tr.querySelector('.js-price').value);
+        if (c === null) return false;
+        return c !== toCents(p.price) && !(savedPrices[p.id] !== undefined && c === toCents(savedPrices[p.id]));
+    }
+
+    function syncAuth() {
+        var any = false;
+        body.querySelectorAll('tr.item-row').forEach(function(tr) {
+            var changed = isPriceChanged(tr);
+            any = any || changed;
+            tr.querySelector('.js-price-note').textContent = changed ?
+                'Harga master: ' + rupiah(toCents(selectedProduct(tr).price)) : '';
+        });
+        authBox.classList.toggle('d-none', !any);
+        authBox.querySelectorAll('input').forEach(function(input) {
+            input.disabled = !any;
+            input.required = any;
+        });
     }
 
     function setError(tr, field, message) {
@@ -647,10 +731,13 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
 
         if (data) {
             qty.value = data.quantity || '';
-            prc.value = data.unit_price || '';
+            prc.value = priceText(data.unit_price || '');
         }
         syncUnit(tr);
-        tr.dataset.auto = '';
+        // Harga yang masih sama dengan acuan boleh ditimpa otomatis saat produk diganti
+        var initialProduct = selectedProduct(tr);
+        tr.dataset.auto = (initialProduct && toCents(prc.value) === toCents(referencePrice(initialProduct))) ?
+            prc.value : '';
 
         if (errs) {
             Object.keys(errs).forEach(function(f) {
@@ -661,7 +748,7 @@ $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_
         sel.addEventListener('change', function() {
             syncUnit(tr);
             var p = productMap[sel.value];
-            var def = p ? p.price : '';
+            var def = p ? referencePrice(p) : '';
             if (prc.value.trim() === '' || prc.value === tr.dataset.auto) {
                 prc.value = def;
                 tr.dataset.auto = def;

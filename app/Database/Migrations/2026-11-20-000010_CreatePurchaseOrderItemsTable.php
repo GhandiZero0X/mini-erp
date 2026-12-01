@@ -15,6 +15,9 @@ class CreatePurchaseOrderItemsTable extends Migration
             'quantity'          => ['type' => 'INT'],
             'cancelled_qty'     => ['type' => 'INT', 'default' => 0],
             'unit_price'        => ['type' => 'NUMERIC', 'constraint' => '15,2'],
+            'price_master'      => ['type' => 'NUMERIC', 'constraint' => '15,2', 'null' => true],
+            'price_approved_by' => ['type' => 'INT', 'null' => true],
+            'price_approved_at' => ['type' => 'TIMESTAMPTZ', 'null' => true],
             'subtotal'          => ['type' => 'NUMERIC', 'constraint' => '15,2'],
             'cancel_reason'     => ['type' => 'TEXT', 'null' => true],
             'cancelled_by'      => ['type' => 'INT', 'null' => true],
@@ -26,6 +29,7 @@ class CreatePurchaseOrderItemsTable extends Migration
         $this->forge->addForeignKey('purchase_order_id', 'purchase_orders', 'id', 'RESTRICT', 'RESTRICT', 'fk_po_items_po');
         $this->forge->addForeignKey('product_id', 'products', 'id', 'RESTRICT', 'RESTRICT', 'fk_po_items_product');
         $this->forge->addForeignKey('cancelled_by', 'users', 'id', 'RESTRICT', 'RESTRICT', 'fk_po_items_cancelled_by');
+        $this->forge->addForeignKey('price_approved_by', 'users', 'id', 'RESTRICT', 'RESTRICT', 'fk_po_items_price_approved_by');
         $this->forge->createTable('purchase_order_items');
 
         $this->db->query('ALTER TABLE purchase_order_items ADD CONSTRAINT chk_po_items_qty CHECK (quantity > 0)');

@@ -69,6 +69,7 @@ class PurchaseOrders extends BaseController
             'action'    => site_url('purchase-orders'),
             'today'     => date('Y-m-d'),
             'preselect' => $preselect,
+            'savedPrices' => [],
             'errors'    => session()->getFlashdata('errors') ?? [],
             'old'       => session()->getFlashdata('old') ?? [],
         ]);
@@ -77,7 +78,7 @@ class PurchaseOrders extends BaseController
     public function create()
     {
         $input  = $this->request->getPost(['supplier_id', 'po_date', 'items']);
-        $result = $this->service()->create($input, auth_user()['id']);
+        $result = $this->service()->create($input, auth_user()['id'], $this->managerAuth());
 
         if (! $result['ok']) {
             $redirect = redirect()->to('/purchase-orders/new')
@@ -124,6 +125,7 @@ class PurchaseOrders extends BaseController
             'errors'    => session()->getFlashdata('errors') ?? [],
             'old'       => session()->getFlashdata('old') ?? $old,
             'preselect' => null,
+            'savedPrices' => array_column($po['items'], 'unit_price', 'product_id'),
         ]);
     }
 
@@ -131,7 +133,11 @@ class PurchaseOrders extends BaseController
     public function update(int $id)
     {
         $input  = $this->request->getPost(['supplier_id', 'po_date', 'items']);
-        $result = $this->service()->update($id, $input, auth_user()['id']);
+        $result = $this->service()->update($id, $input, auth_user()['id'], $this->managerAuth());
+
+        if ($result['code'] === 'not_found') {
+            return $this->notFound();
+        }
 
         if (! $result['ok']) {
             $redirect = redirect()->to('/purchase-orders/' . $id . '/edit')
@@ -212,6 +218,21 @@ class PurchaseOrders extends BaseController
         }
 
         return $redirect->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    /**
+     * Kredensial Manajer sengaja dipisah dari $input agar password
+     * TIDAK ikut tersimpan di flashdata 'old'.
+     */
+    private function managerAuth(): array
+    {
+        $username = $this->request->getPost('manager_username');
+        $password = $this->request->getPost('manager_password');
+
+        return [
+            'username' => is_string($username) ? $username : '',
+            'password' => is_string($password) ? $password : '',
+        ];
     }
 
     private function notFound()

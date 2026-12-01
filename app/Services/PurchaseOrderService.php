@@ -17,12 +17,15 @@ class PurchaseOrderService
     private ProductModel $products;
     private array $msg;
     private bool $enforceMaxStock;
+    private ?PriceAuthorizationService $priceAuth;
 
     public function __construct(
         ?PurchaseOrderModel $orders = null,
         ?\Config\Purchasing $cfg = null,
-        ?ProductModel $products = null
+        ?ProductModel $products = null,
+        ?PriceAuthorizationService $priceAuth = null
     ) {
+        $this->priceAuth = $priceAuth;
         $this->orders   = $orders   ?? new PurchaseOrderModel();
         $this->products = $products ?? new ProductModel();
         $this->msg      = array_merge(
@@ -89,7 +92,7 @@ class PurchaseOrderService
     }
 
     /** Buat PO Draft beserta itemnya (UC-07). */
-    public function create(array $input, int $userId): array
+    public function create(array $input, int $userId, array $managerAuth = []): array
     {
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
@@ -101,6 +104,13 @@ class PurchaseOrderService
         }
 
         [$header, $items] = self::buildPayload($in, $userId);
+
+        // Harga berbeda dari harga master wajib diizinkan Manajer
+        $auth = $this->authorizePrices($items, [], $managerAuth);
+        if ($auth['error'] !== null) {
+            return $this->invalid(['manager_auth' => $auth['error']]);
+        }
+        $items = $auth['items'];
 
         try {
             $saved = $this->orders->createWithItems($header, $items);
@@ -120,8 +130,17 @@ class PurchaseOrderService
         return $r;
     }
 
-    public function update(int $id, array $input, int $userId): array
+    public function update(int $id, array $input, int $userId, array $managerAuth = []): array
     {
+        // Cek status lebih dulu agar password Manajer tidak diminta untuk PO yang tidak bisa diubah
+        $po = $this->orders->findById($id);
+        if ($po === null) {
+            return $this->failure('not_found', 'not_found');
+        }
+        if ($po['status'] !== Documents::PO_DRAFT) {
+            return $this->failure('edit_not_draft', 'not_draft');
+        }
+
         $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg);
         $errors = $this->checkReferences($in, $errors);
@@ -132,6 +151,13 @@ class PurchaseOrderService
         }
 
         [$header, $items] = self::buildPayload($in, $userId);
+
+        // Harga yang sudah tersimpan di PO ini tidak perlu diizinkan ulang
+        $auth = $this->authorizePrices($items, $this->orders->itemsOf($id), $managerAuth);
+        if ($auth['error'] !== null) {
+            return $this->invalid(['manager_auth' => $auth['error']]);
+        }
+        $items = $auth['items'];
 
         try {
             $status = $this->orders->updateWithItems($id, $header, $items);
@@ -403,7 +429,88 @@ class PurchaseOrderService
         return [$header, $items];
     }
 
+    /**
+     * Item yang harganya dianggap DIUBAH: berbeda dari harga master DAN
+     * berbeda dari harga yang sudah tersimpan di PO ini (saat edit).
+     *
+     * @param array<int,string> $master product_id => harga beli master
+     * @param array<int,string> $saved  product_id => harga satuan tersimpan
+     *
+     * @return int[] indeks item
+     */
+    public static function changedPriceIndexes(array $items, array $master, array $saved = []): array
+    {
+        $changed = [];
+        foreach ($items as $i => $it) {
+            $pid   = (int) $it['product_id'];
+            $price = self::toCents((string) $it['unit_price']);
+
+            if (isset($saved[$pid]) && $price === self::toCents((string) $saved[$pid])) {
+                continue;
+            }
+            if (isset($master[$pid]) && $price === self::toCents((string) $master[$pid])) {
+                continue;
+            }
+            $changed[] = $i;
+        }
+
+        return $changed;
+    }
+
     // ------------------------------------------------------------------
+
+    /**
+     * Verifikasi Manajer bila ada harga diubah, lalu isi kolom jejak harga pada setiap item.
+     *
+     * @param list<array> $oldItems item PO sebelum diubah (kosong saat membuat PO)
+     *
+     * @return array{error:?string, items:array}
+     */
+    private function authorizePrices(array $items, array $oldItems, array $managerAuth): array
+    {
+        $old     = array_column($oldItems, null, 'product_id');
+        $saved   = array_column($oldItems, 'unit_price', 'product_id');
+        $master  = $this->orders->purchasePrices(array_column($items, 'product_id'));
+        $changed = self::changedPriceIndexes($items, $master, $saved);
+
+        $managerId = null;
+        if ($changed !== []) {
+            $this->priceAuth ??= new PriceAuthorizationService();
+            $result = $this->priceAuth->verify(
+                (string) ($managerAuth['username'] ?? ''),
+                (string) ($managerAuth['password'] ?? '')
+            );
+            if (! $result['ok']) {
+                return ['error' => $this->msg[$result['error']], 'items' => $items];
+            }
+            $managerId = $result['manager_id'];
+        }
+
+        $changed = array_flip($changed);
+        $now     = date('Y-m-d H:i:sP');
+
+        foreach ($items as $i => &$it) {
+            $pid  = (int) $it['product_id'];
+            $prev = $old[$pid] ?? null;
+
+            if (isset($changed[$i])) {
+                $it['price_master']      = $master[$pid] ?? null;
+                $it['price_approved_by'] = $managerId;
+                $it['price_approved_at'] = $now;
+            } else {
+                // Harga tetap sama dengan yang tersimpan: pertahankan jejak lama
+                $keep = $prev !== null
+                    && self::toCents((string) $prev['unit_price']) === self::toCents($it['unit_price']);
+
+                $it['price_master']      = $keep ? ($prev['price_master'] ?? null) : null;
+                $it['price_approved_by'] = $keep ? ($prev['price_approved_by'] ?? null) : null;
+                $it['price_approved_at'] = $keep ? ($prev['price_approved_at'] ?? null) : null;
+            }
+        }
+        unset($it);
+
+        return ['error' => null, 'items' => $items];
+    }
 
     private function checkReferences(array $in, array $errors): array
     {

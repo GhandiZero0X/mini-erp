@@ -33,6 +33,11 @@ class Purchasing extends BaseConfig
         'stock_at_max'       => 'Stok produk sudah mencapai batas maksimal, tidak dapat dipesan.',
         'stock_exceeds_max'  => 'Kuantitas melebihi kapasitas. Sisa yang dapat dipesan: %d (maks %d, sudah ada %d).',
 
+        // Otorisasi perubahan harga satuan
+        'price_auth_required' => 'Harga satuan diubah. Masukkan username dan password Manajer.',
+        'price_auth_invalid'  => 'Username atau password Manajer salah.',
+        'price_auth_locked'   => 'Akun Manajer terkunci sementara karena terlalu banyak percobaan gagal.',
+
         // UC-08 Menyetujui Purchase Order
         'approve_not_draft'  => 'Hanya PO berstatus Draft yang dapat disetujui.',
         'po_approved'        => 'Purchase Order berhasil disetujui.',

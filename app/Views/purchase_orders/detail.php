@@ -490,6 +490,16 @@ $isAutoPO = str_starts_with($po['cancel_reason'] ?? '', 'AUTO-PO:');
                     <td class="text-end"><span
                             class="pod-qty"><?= number_format($it['remaining'], 0, ',', '.') ?></span></td>
                     <td class="text-end"><span class="pod-price"><?= esc(format_rupiah($it['unit_price'])) ?></span>
+                        <?php if (!empty($it['price_approved_by'])): ?>
+                        <div class="pod-info-sub">
+                            <i class="bi bi-shield-check"></i> Harga diubah
+                            <?php if ($it['price_master'] !== null): ?>
+                            dari <?= esc(format_rupiah($it['price_master'])) ?>
+                            <?php endif; ?>
+                            <br>Diizinkan: <?= esc($it['price_approved_by_name'] ?? '-') ?>
+                            <br><?= esc(format_datetime($it['price_approved_at'])) ?>
+                        </div>
+                        <?php endif; ?>
                     </td>
                     <td class="text-end"><span class="pod-subtotal"><?= esc(format_rupiah($it['subtotal'])) ?></span>
                     </td>
