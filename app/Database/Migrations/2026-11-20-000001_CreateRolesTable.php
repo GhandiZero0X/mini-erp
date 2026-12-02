@@ -16,6 +16,10 @@ class CreateRolesTable extends Migration
         $this->forge->addPrimaryKey('id');
         $this->forge->addUniqueKey('code', 'uq_roles_code');
         $this->forge->createTable('roles');
+
+        $this->db->query("ALTER TABLE roles ADD CONSTRAINT chk_roles_code CHECK (char_length(trim(code)) > 0)");
+        $this->db->query("ALTER TABLE roles ADD CONSTRAINT chk_roles_name CHECK (char_length(trim(name)) > 0)");
+        $this->db->query("CREATE UNIQUE INDEX uq_roles_name_lower ON roles (lower(name))");
     }
 
     public function down()

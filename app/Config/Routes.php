@@ -49,7 +49,6 @@ $routes->group('categories', ['filter' => 'auth:master_data,W'], static function
 });
 
 // Master Satuan (Units): hanya Admin (fitur 'units', level W). Selain Admin -> VR-17.
-// Dua grup dipisah agar hak akses tiap rute eksplisit (sama seperti Kategori).
 $routes->group('units', ['filter' => 'auth:units'], static function ($routes) {
     $routes->get('', 'Units::index');
 });
@@ -59,6 +58,16 @@ $routes->group('units', ['filter' => 'auth:units,W'], static function ($routes) 
     $routes->get('(:num)/edit', 'Units::edit/$1');
     $routes->post('(:num)', 'Units::update/$1');
     $routes->post('(:num)/delete', 'Units::delete/$1');
+});
+
+// Master Role: hanya Admin (fitur 'roles', level W). Selain Admin -> VR-17.
+$routes->group('roles', ['filter' => 'auth:roles,W'], static function ($routes) {
+    $routes->get('',               'RoleController::index');     // GET  /roles                 daftar
+    $routes->get('new',            'RoleController::new');       // GET  /roles/new             form tambah
+    $routes->post('create',        'RoleController::create');    // POST /roles/create          simpan baru
+    $routes->get('(:num)/edit',    'RoleController::edit/$1');   // GET  /roles/5/edit          form ubah
+    $routes->post('(:num)/update', 'RoleController::update/$1'); // POST /roles/5/update        simpan perubahan
+    $routes->post('(:num)/delete', 'RoleController::delete/$1'); // POST /roles/5/delete        hapus
 });
 
 // UC-04 Produk (Master Data). Admin = ubah (W), Purchasing & Sales = hanya lihat (R).
@@ -132,7 +141,7 @@ $routes->group('goods-receipts', ['filter' => 'auth:goods_receipt'], static func
 $routes->group('goods-receipts', ['filter' => 'auth:goods_receipt,W'], static function ($routes) {
     $routes->get('new/(:num)', 'GoodsReceipts::new/$1');
     $routes->post('new/(:num)', 'GoodsReceipts::create/$1');
-    $routes->post('(:num)/cancel', 'GoodsReceipts::cancel/$1'); 
+    $routes->post('(:num)/cancel', 'GoodsReceipts::cancel/$1');
 });
 
 // UC-11, UC-14 Sales Order. Lihat = Sales & Gudang; buat/batal = Sales (W).
@@ -157,7 +166,7 @@ $routes->group('deliveries', ['filter' => 'auth:delivery,W'], static function ($
     $routes->get('new/(:num)', 'Deliveries::new/$1');
     $routes->post('new/(:num)', 'Deliveries::create/$1');
     $routes->post('(:num)/cancel', 'Deliveries::cancel/$1');
-    $routes->post('(:num)/activate', 'Deliveries::activate/$1'); 
+    $routes->post('(:num)/activate', 'Deliveries::activate/$1');
 });
 
 // UC-15 Stok Produk & UC-16 Histori Mutasi. Semua peran dengan fitur ini; level R.
