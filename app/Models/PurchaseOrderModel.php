@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\MasterLogger;
 use App\Services\DocumentNumberService;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Model;
@@ -18,6 +19,24 @@ class PurchaseOrderModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = false; // updated_at diisi manual (now() dari PostgreSQL)
+
+    private ?MasterLogger $logger = null;
+
+    private function logger(): MasterLogger
+    {
+        return $this->logger ??= new MasterLogger($this->db);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private static function formatItemsForLog(array $items): array
+    {
+        return array_map(static fn (array $it): array => [
+            'product_id' => (int) $it['product_id'],
+            'quantity'   => (int) $it['quantity'],
+            'unit_price' => (string) $it['unit_price'],
+            'subtotal'   => (string) $it['subtotal'],
+        ], $items);
+    }
 
     /**
      * Daftar PO + nama supplier, 10 baris per halaman, terbaru di atas (NFR-11).
@@ -300,6 +319,23 @@ class PurchaseOrderModel extends Model
                 $this->insertItem($id, $it);
             }
 
+            $this->logger()->log(
+                'purchase_order',
+                $id,
+                $number,
+                MasterLogger::CREATE,
+                null,
+                [
+                    'po_number'    => $number,
+                    'po_date'      => $h['po_date'],
+                    'supplier_id'  => (int) $h['supplier_id'],
+                    'status'       => Documents::PO_DRAFT,
+                    'total_amount' => (string) $h['total_amount'],
+                    'items'        => self::formatItemsForLog($items),
+                ],
+                (int) $h['created_by']
+            );
+
             $this->db->transCommit();
 
             return ['id' => $id, 'po_number' => $number];
@@ -322,7 +358,7 @@ class PurchaseOrderModel extends Model
         $this->db->transBegin();
 
         try {
-            $row = $this->run('SELECT status FROM purchase_orders WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            $row = $this->run('SELECT po_number, status, approved_by FROM purchase_orders WHERE id = ? FOR UPDATE', [$id])->getRowArray();
             if (! $row) {
                 $this->db->transRollback();
 
@@ -344,6 +380,16 @@ class PurchaseOrderModel extends Model
             $this->run(
                 'UPDATE purchase_orders SET status = ?, approved_by = ?, approved_at = now(), updated_at = now() WHERE id = ?',
                 [Documents::PO_APPROVED, $userId, $id]
+            );
+
+            $this->logger()->log(
+                'purchase_order',
+                $id,
+                (string) $row['po_number'],
+                MasterLogger::UPDATE,
+                ['status' => $row['status'], 'approved_by' => $row['approved_by']],
+                ['status' => Documents::PO_APPROVED, 'approved_by' => $userId],
+                $userId
             );
 
             $this->db->transCommit();
@@ -368,7 +414,7 @@ class PurchaseOrderModel extends Model
 
         try {
             $row = $this->run(
-                'SELECT status FROM purchase_orders WHERE id = ? FOR UPDATE',
+                'SELECT po_number, status, cancelled_by, cancel_reason FROM purchase_orders WHERE id = ? FOR UPDATE',
                 [$id]
             )->getRowArray();
 
@@ -401,6 +447,24 @@ class PurchaseOrderModel extends Model
                 [Documents::PO_CANCELLED, $userId, $reason, $id]
             );
 
+            $this->logger()->log(
+                'purchase_order',
+                $id,
+                (string) $row['po_number'],
+                MasterLogger::UPDATE,
+                [
+                    'status'        => $row['status'],
+                    'cancelled_by'  => $row['cancelled_by'],
+                    'cancel_reason' => $row['cancel_reason'],
+                ],
+                [
+                    'status'        => Documents::PO_CANCELLED,
+                    'cancelled_by'  => $userId,
+                    'cancel_reason' => $reason,
+                ],
+                $userId
+            );
+
             $this->db->transCommit();
             return 'ok';
         } catch (\Throwable $e) {
@@ -422,7 +486,7 @@ class PurchaseOrderModel extends Model
 
         try {
             $po = $this->run(
-                'SELECT status FROM purchase_orders WHERE id = ? FOR UPDATE',
+                'SELECT po_number, status, total_amount, cancelled_by, cancel_reason FROM purchase_orders WHERE id = ? FOR UPDATE',
                 [$poId]
             )->getRowArray();
 
@@ -437,7 +501,7 @@ class PurchaseOrderModel extends Model
             }
 
             $item = $this->run(
-                'SELECT id, quantity, cancelled_qty, unit_price
+                'SELECT id, product_id, quantity, cancelled_qty, unit_price
                    FROM purchase_order_items
                   WHERE id = ? AND purchase_order_id = ?
                   FOR UPDATE',
@@ -511,7 +575,9 @@ class PurchaseOrderModel extends Model
                 [$poId, Documents::GR_ACTIVE]
             )->getRowArray();
 
+            $autoCancelled = false;
             if ((int) ($activeRow['total_effective'] ?? 0) === 0 && ! $hasActiveGr) {
+                $autoCancelled = true;
                 $this->run(
                     'UPDATE purchase_orders
                         SET status = ?, cancelled_by = ?, cancelled_at = now(),
@@ -520,6 +586,47 @@ class PurchaseOrderModel extends Model
                     [Documents::PO_CANCELLED, $userId, $reason, $poId]
                 );
             }
+
+            $newPo = $this->run(
+                'SELECT total_amount FROM purchase_orders WHERE id = ?',
+                [$poId]
+            )->getRowArray();
+
+            $oldLog = [
+                'cancelled_item' => [
+                    'item_id'       => $itemId,
+                    'product_id'    => (int) $item['product_id'],
+                    'cancelled_qty' => $prevCancel,
+                ],
+                'total_amount' => (string) $po['total_amount'],
+            ];
+            $newLog = [
+                'cancelled_item' => [
+                    'item_id'       => $itemId,
+                    'product_id'    => (int) $item['product_id'],
+                    'cancelled_qty' => $newCancelledQty,
+                    'cancel_reason' => $reason,
+                ],
+                'total_amount' => (string) ($newPo['total_amount'] ?? $po['total_amount']),
+            ];
+            if ($autoCancelled) {
+                $oldLog['status']        = $po['status'];
+                $oldLog['cancelled_by']  = $po['cancelled_by'];
+                $oldLog['cancel_reason'] = $po['cancel_reason'];
+                $newLog['status']        = Documents::PO_CANCELLED;
+                $newLog['cancelled_by']  = $userId;
+                $newLog['cancel_reason'] = $reason;
+            }
+
+            $this->logger()->log(
+                'purchase_order',
+                $poId,
+                (string) $po['po_number'],
+                MasterLogger::UPDATE,
+                $oldLog,
+                $newLog,
+                $userId
+            );
 
             $this->db->transCommit();
             return ['status' => 'ok'];
@@ -535,12 +642,15 @@ class PurchaseOrderModel extends Model
      *
      * @return string 'ok' | 'not_found' | 'not_draft'
      */
-    public function updateWithItems(int $id, array $h, array $items): string
+    public function updateWithItems(int $id, array $h, array $items, int $userId = 0): string
     {
         $this->db->transBegin();
         try {
             // Kunci baris PO
-            $row = $this->run('SELECT status FROM purchase_orders WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            $row = $this->run(
+                'SELECT po_number, po_date, supplier_id, total_amount, status FROM purchase_orders WHERE id = ? FOR UPDATE',
+                [$id]
+            )->getRowArray();
             if (! $row) {
                 $this->db->transRollback();
                 return 'not_found';
@@ -549,6 +659,11 @@ class PurchaseOrderModel extends Model
                 $this->db->transRollback();
                 return 'not_draft';
             }
+
+            $oldItems = $this->run(
+                'SELECT product_id, quantity, unit_price, subtotal FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY id',
+                [$id]
+            )->getResultArray();
 
             // 1. Update Header
             $this->run(
@@ -564,6 +679,32 @@ class PurchaseOrderModel extends Model
             // 3. Masukkan Item Baru
             foreach ($items as $it) {
                 $this->insertItem($id, $it);
+            }
+
+            $oldSnap = [
+                'po_date'      => (string) $row['po_date'],
+                'supplier_id'  => (int) $row['supplier_id'],
+                'total_amount' => (string) $row['total_amount'],
+                'items'        => self::formatItemsForLog($oldItems),
+            ];
+            $newSnap = [
+                'po_date'      => (string) $h['po_date'],
+                'supplier_id'  => (int) $h['supplier_id'],
+                'total_amount' => (string) $h['total_amount'],
+                'items'        => self::formatItemsForLog($items),
+            ];
+            [$oldDiff, $newDiff] = MasterLogger::diff($oldSnap, $newSnap);
+            $actorId = $userId > 0 ? $userId : (int) ($h['created_by'] ?? 0);
+            if ($newDiff !== [] && $actorId > 0) {
+                $this->logger()->log(
+                    'purchase_order',
+                    $id,
+                    (string) $row['po_number'],
+                    MasterLogger::UPDATE,
+                    $oldDiff,
+                    $newDiff,
+                    $actorId
+                );
             }
 
             $this->db->transCommit();

@@ -7,10 +7,11 @@ use Config\Database;
 use RuntimeException;
 
 /**
- * Audit trail untuk data master (unit, category, product, supplier, customer).
+ * Audit trail untuk data master & transaksi
+ * (unit, category, product, supplier, customer, purchase_order, goods_receipt, sales_order, delivery).
  *
  * Setiap perubahan (create/update/delete) dicatat ke tabel master_logs:
- * - entity_type : unit | category | product | supplier | customer
+ * - entity_type : unit | category | product | supplier | customer | purchase_order | goods_receipt | sales_order | delivery
  * - entity_id   : id baris yang berubah (bukan FK — log tetap ada walau data dihapus)
  * - entity_label: snapshot nama/kode saat kejadian
  * - action      : create | update | delete
@@ -19,7 +20,7 @@ use RuntimeException;
  * - source      : app (dari UI) | seeder (dari DatabaseSeeder)
  * - changed_by  : FK users.id (RESTRICT — user tidak boleh dihapus kalau punya log)
  *
- * Log ditulis dalam transaksi yang sama dengan perubahan datanya (dipanggil dari Service),
+ * Log ditulis dalam transaksi yang sama dengan perubahan datanya (dipanggil dari Service/Model),
  * jadi kalau insert/update gagal, log juga ikut di-rollback.
  */
 class MasterLogger
@@ -33,16 +34,15 @@ class MasterLogger
 
     public function __construct(?BaseConnection $db = null)
     {
-        // connect() memakai koneksi yang sama dengan model/seeder,
-        // jadi log ikut masuk ke transaksi yang sedang berjalan.
         $this->db = $db ?? Database::connect();
     }
 
     /**
      * Tulis satu baris ke master_logs.
      *
-     * @param ?array $old null untuk CREATE; array kolom-lama untuk UPDATE/DELETE
-     * @param ?array $new null untuk DELETE; array kolom-baru untuk CREATE/UPDATE
+     * @param ?array  $old       null untuk CREATE; array kolom-lama untuk UPDATE/DELETE
+     * @param ?array  $new       null untuk DELETE; array kolom-baru untuk CREATE/UPDATE
+     * @param ?string $createdAt Timestamp kustom (opsional, dipakai oleh seeder untuk tanggal historis)
      */
     public function log(
         string $entityType,
@@ -52,9 +52,10 @@ class MasterLogger
         ?array $old,
         ?array $new,
         int $userId,
-        string $source = 'app'
+        string $source = 'app',
+        ?string $createdAt = null
     ): void {
-        $this->db->table('master_logs')->insert([
+        $data = [
             'entity_type'  => $entityType,
             'entity_id'    => $entityId,
             'entity_label' => $label,
@@ -63,7 +64,13 @@ class MasterLogger
             'new_values'   => $new === null ? null : json_encode($new, JSON_UNESCAPED_UNICODE),
             'source'       => $source,
             'changed_by'   => $userId,
-        ]);
+        ];
+
+        if ($createdAt !== null) {
+            $data['created_at'] = $createdAt;
+        }
+
+        $this->db->table('master_logs')->insert($data);
     }
 
     /**
@@ -76,8 +83,15 @@ class MasterLogger
     {
         $o = $n = [];
         foreach ($new as $key => $value) {
-            if (! array_key_exists($key, $old) || (string) $old[$key] !== (string) $value) {
-                $o[$key] = $old[$key] ?? null;
+            $hasOld = array_key_exists($key, $old);
+            $oldVal = $hasOld ? $old[$key] : null;
+            $same   = $hasOld && (
+                (is_array($oldVal) || is_array($value))
+                    ? json_encode($oldVal) === json_encode($value)
+                    : (string) $oldVal === (string) $value
+            );
+            if (! $same) {
+                $o[$key] = $oldVal;
                 $n[$key] = $value;
             }
         }
@@ -88,11 +102,7 @@ class MasterLogger
      * Label siap pakai untuk entity_label: gabungkan nilai kolom yang tidak kosong
      * dengan " - ", mis. "CLN-001 - Gentle Facial Wash 100 ml".
      *
-     * Contoh pemakaian:
-     *   MasterLogger::label($row, 'name')          // → "Administrator"
-     *   MasterLogger::label($row, 'code', 'name')  // → "CLN-001 - Gentle Facial Wash 100 ml"
-     *
-     * @param array  $row  Data baris
+     * @param array  $row     Data baris
      * @param string ...$keys Kolom yang digabung (urut sesuai pemakaian)
      */
     public static function label(array $row, string ...$keys): string
@@ -109,11 +119,6 @@ class MasterLogger
 
     /**
      * Ambil snapshot kolom-kolom tertentu dari sebuah baris, untuk old_values/new_values.
-     * Mengembalikan null bila $row null (mis. findById mengembalikan null).
-     *
-     * Contoh pemakaian:
-     *   $snap = MasterLogger::snapshot($current, ['code', 'name', 'description']);
-     *   // → ['code' => 'CLN', 'name' => 'Cleanser', 'description' => '...']
      *
      * @param ?array $row    Baris sumber (boleh null)
      * @param array  $fields Daftar nama kolom yang mau disimpan
@@ -133,10 +138,7 @@ class MasterLogger
 
     /**
      * Ambil snapshot untuk CREATE: gabungkan nilai input yang sudah di-clean dengan
-     * baris hasil insert (mis. untuk mendapat kolom yang di-generate DB seperti id/code).
-     *
-     * Bila $stored tidak null, prioritas nilai dari $stored (sumber kebenaran).
-     * Bila null, pakai $input (mis. insert gagal mendapatkan baris kembali).
+     * baris hasil insert.
      *
      * @param array  $input  Input yang sudah di-clean
      * @param ?array $stored Baris hasil findById setelah insert

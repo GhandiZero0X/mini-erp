@@ -26,7 +26,7 @@ class Users extends BaseController
             'title' => 'Pengguna',
             'users' => $data['rows'],
             'pager' => $data['pager'],
-            'meId' => auth_user()['id'],
+            'meId'  => auth_user()['id'],
         ]);
     }
 
@@ -34,23 +34,23 @@ class Users extends BaseController
     public function new()
     {
         return view('users/form', [
-            'title' => 'Tambah Pengguna',
-            'mode' => 'create',
-            'user' => null,
-            'roles' => $this->service()->roleOptions(),
+            'title'  => 'Tambah Pengguna',
+            'mode'   => 'create',
+            'user'   => null,
+            'roles'  => $this->service()->roleOptions(),
             'action' => site_url('users'),
             'errors' => session()->getFlashdata('errors') ?? [],
-            'old' => session()->getFlashdata('old') ?? [],
+            'old'    => session()->getFlashdata('old') ?? [],
         ]);
     }
 
     /** POST /users */
     public function create()
     {
-        $input = $this->request->getPost(['full_name', 'username', 'password', 'role_id']);
+        $input  = $this->request->getPost(['full_name', 'username', 'password', 'role_id', 'expires_at']);
         $result = $this->service()->create($input);
 
-        if (!$result['ok']) {
+        if (! $result['ok']) {
             return $this->backToForm('/users/new', $result, $input);
         }
 
@@ -65,33 +65,33 @@ class Users extends BaseController
             return $this->notFound();
         }
 
-        // Akun Admin: peran dikunci. Akun lain: opsi Admin disembunyikan.
+        // Akun Admin: peran & masa berlaku dikunci. Akun lain: opsi Admin disembunyikan.
         $roleLocked = $user['role_code'] === 'admin';
 
         return view('users/form', [
-            'title' => 'Ubah Pengguna',
-            'mode' => 'edit',
-            'user' => $user,
-            'roles' => $roleLocked
+            'title'      => 'Ubah Pengguna',
+            'mode'       => 'edit',
+            'user'       => $user,
+            'roles'      => $roleLocked
                 ? $this->service()->roleOptions()
                 : $this->service()->roleOptionsForEdit(),
             'roleLocked' => $roleLocked,
-            'action' => site_url('users/' . $id),
-            'errors' => session()->getFlashdata('errors') ?? [],
-            'old' => session()->getFlashdata('old') ?? [],
+            'action'     => site_url('users/' . $id),
+            'errors'     => session()->getFlashdata('errors') ?? [],
+            'old'        => session()->getFlashdata('old') ?? [],
         ]);
     }
 
     /** POST /users/{id}: username sengaja tidak dibaca dari input (VR-34) */
     public function update(int $id)
     {
-        $input = $this->request->getPost(['full_name', 'role_id']);
+        $input  = $this->request->getPost(['full_name', 'role_id', 'expires_at']);
         $result = $this->service()->update($id, $input);
 
         if ($result['code'] === 'not_found') {
             return $this->notFound();
         }
-        if (!$result['ok']) {
+        if (! $result['ok']) {
             return $this->backToForm('/users/' . $id . '/edit', $result, $input);
         }
 
@@ -119,8 +119,8 @@ class Users extends BaseController
         }
 
         return view('users/reset_password', [
-            'title' => 'Reset Password',
-            'user' => $user,
+            'title'  => 'Reset Password',
+            'user'   => $user,
             'errors' => session()->getFlashdata('errors') ?? [],
         ]);
     }
@@ -133,7 +133,7 @@ class Users extends BaseController
         if ($result['code'] === 'not_found') {
             return $this->notFound();
         }
-        if (!$result['ok']) {
+        if (! $result['ok']) {
             return redirect()->to('/users/' . $id . '/reset-password')
                 ->with('errors', $result['errors'])
                 ->with('error', $result['message'] ?: null);

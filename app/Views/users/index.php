@@ -115,6 +115,11 @@
     color: #b91c1c;
 }
 
+.usr-badge-expired {
+    background: #fff4d6;
+    color: #946500;
+}
+
 .usr-badge-me {
     background: #eef0ff;
     color: #4338ca;
@@ -259,7 +264,7 @@
         <span class="usr-head-ico" aria-hidden="true"><i class="bi bi-people-fill"></i></span>
         <div>
             <h2>Pengguna</h2>
-            <p>Kelola akun, peran, dan status akses pengguna sistem.</p>
+            <p>Kelola akun, peran, masa berlaku, dan status akses pengguna sistem.</p>
         </div>
     </div>
 
@@ -278,6 +283,7 @@
                     <th>Nama</th>
                     <th>Username</th>
                     <th>Peran</th>
+                    <th>Masa Berlaku</th>
                     <th>Status</th>
                     <th class="text-end" style="width: 160px;">Aksi</th>
                 </tr>
@@ -285,7 +291,7 @@
             <tbody>
                 <?php if ($users === []): ?>
                 <tr>
-                    <td colspan="5" class="p-0">
+                    <td colspan="6" class="p-0">
                         <div class="usr-empty">
                             <div class="usr-empty-ico"><i class="bi bi-person-x"></i></div>
                             <h3>Belum ada pengguna</h3>
@@ -309,8 +315,19 @@
                     </td>
                     <td data-th="Username"><span class="usr-code"><?= esc($u['username']) ?></span></td>
                     <td data-th="Peran"><span class="fw-semibold text-dark"><?= esc($u['role_name']) ?></span></td>
+                    <td data-th="Masa Berlaku">
+                        <?php if (empty($u['expires_at'])): ?>
+                        <span class="text-muted small">Permanen</span>
+                        <?php else: ?>
+                        <span class="fw-semibold <?= $u['is_expired'] ? 'text-danger' : 'text-dark' ?>">
+                            <?= esc(date('d-m-Y', strtotime((string) $u['expires_at']))) ?>
+                        </span>
+                        <?php endif; ?>
+                    </td>
                     <td data-th="Status">
-                        <?php if ($u['is_active']): ?>
+                        <?php if ($u['is_expired']): ?>
+                        <span class="usr-badge usr-badge-expired"><i class="bi bi-calendar-x"></i> Kedaluwarsa</span>
+                        <?php elseif ($u['is_active']): ?>
                         <span class="usr-badge usr-badge-aktif"><i class="bi bi-check-circle"></i> Aktif</span>
                         <?php else: ?>
                         <span class="usr-badge usr-badge-nonaktif"><i class="bi bi-dash-circle"></i> Nonaktif</span>
@@ -342,7 +359,7 @@
                         </form>
                         <?php endif; ?>
 
-                        <?php if (!$isMe): ?>
+                        <?php if (! $isMe): ?>
                         <form method="post" action="<?= site_url('users/' . $u['id'] . '/toggle') ?>" class="d-inline"
                             onsubmit="return confirm('<?= esc(($u['is_active'] ? 'Nonaktifkan' : 'Aktifkan') . ' akun ' . $u['username'] . '?', 'js') ?>')">
                             <?= csrf_field() ?>

@@ -7,7 +7,11 @@ use App\Services\DeliveryService;
 class Deliveries extends BaseController
 {
     private ?DeliveryService $service = null;
-    private function service(): DeliveryService { return $this->service ??= new DeliveryService(); }
+
+    private function service(): DeliveryService
+    {
+        return $this->service ??= new DeliveryService();
+    }
 
     public function index()
     {
@@ -17,7 +21,7 @@ class Deliveries extends BaseController
         $page = (int) $this->request->getGet('page');
         if ($data['rows'] === [] && $page > 1) {
             $last   = max(1, $data['pager']->getPageCount());
-            $params = array_filter(['q' => $search, 'page' => $last > 1 ? $last : null], static fn($v) => $v !== null && $v !== '');
+            $params = array_filter(['q' => $search, 'page' => $last > 1 ? $last : null], static fn ($v) => $v !== null && $v !== '');
             return redirect()->to('/deliveries' . ($params ? '?' . http_build_query($params) : ''));
         }
 
@@ -93,13 +97,15 @@ class Deliveries extends BaseController
         }
 
         $redirect = redirect()->to('/deliveries/' . $id);
-        if (! $result['ok'] && $result['errors'] !== []) { $redirect = $redirect->with('errors', $result['errors']); }
+        if (! $result['ok'] && $result['errors'] !== []) {
+            $redirect = $redirect->with('errors', $result['errors']);
+        }
         return $redirect->with($result['ok'] ? 'success' : 'error', $result['message']);
     }
 
     public function activate(int $id)
     {
-        $result = $this->service()->activate($id);
+        $result = $this->service()->activate($id, auth_user()['id']);
         return redirect()->to('/deliveries/' . $id)->with($result['ok'] ? 'success' : 'error', $result['message']);
     }
 }

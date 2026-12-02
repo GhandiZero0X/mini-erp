@@ -457,7 +457,7 @@ $firstNo     = ($page - 1) * $perPage;
         <span class="lmlg-head-ico" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
         <div>
             <h2>Riwayat Data Master</h2>
-            <p>Jejak perubahan Satuan, Kategori, Produk, Supplier, dan Customer.</p>
+            <p>Jejak perubahan data master dan transaksi (PO, GR, SO, DO).</p>
         </div>
     </div>
 

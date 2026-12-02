@@ -10,18 +10,23 @@ class UserSeeder extends Seeder
     {
         // Password awal HANYA untuk development, wajib diganti di lingkungan lain.
         // Bisa di-override lewat .env:  seed.defaultPassword = 'isi-sendiri'
-        $plain = env('seed.defaultPassword', ' Password123!');
+        $plain = env('seed.defaultPassword', 'Password123!');
         $hash  = password_hash($plain, PASSWORD_DEFAULT); // disimpan sebagai hash (NFR-01)
 
+        // Format: [full_name, username, role_code, expires_at (null = permanen, atau 'YYYY-MM-DD')]
         $users = [
-            ['Administrator',   'admin',      'admin'],
-            ['Staf Purchasing', 'purchasing', 'purchasing'],
-            ['Staf Gudang',     'gudang',     'gudang'],
-            ['Staf Sales',      'sales',      'sales'],
-            ['Manajer',         'manajer',    'manajer'],
+            ['Administrator',   'admin',      'admin',      null],
+            ['Staf Purchasing', 'purchasing', 'purchasing', null],
+            ['Staf Gudang',     'gudang',     'gudang',     null],
+            ['Staf Sales',      'sales',      'sales',      null],
+            ['Manajer',         'manajer',    'manajer',    null],
+
+            // Contoh akun dengan batas masa berlaku untuk pengujian (hapus/komentari di production):
+            // ['Staf Magang Sales', 'sales.magang', 'sales', date('Y-m-d', strtotime('+30 days'))],
+            // ['Akun Kedaluwarsa',  'sales.expired', 'sales', date('Y-m-d', strtotime('-1 day'))],
         ];
 
-        foreach ($users as [$fullName, $username, $roleCode]) {
+        foreach ($users as [$fullName, $username, $roleCode, $expiresAt]) {
             if ($this->db->table('users')->where('username', $username)->countAllResults() > 0) {
                 continue;
             }
@@ -38,6 +43,7 @@ class UserSeeder extends Seeder
                 'password_hash' => $hash,
                 'role_id'       => $role['id'],
                 'is_active'     => true,
+                'expires_at'    => $expiresAt,
             ]);
         }
     }

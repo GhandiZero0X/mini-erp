@@ -11,7 +11,7 @@ class CreateMasterLogsTable extends Migration
     {
         $this->forge->addField([
             'id'           => ['type' => 'BIGINT', 'auto_increment' => true],            // -> BIGSERIAL
-            'entity_type'  => ['type' => 'VARCHAR', 'constraint' => 30],                 // unit, category, product, supplier, customer
+            'entity_type'  => ['type' => 'VARCHAR', 'constraint' => 30],                 // unit, category, product, supplier, customer, purchase_order, goods_receipt, sales_order, delivery
             'entity_id'    => ['type' => 'INT'],                                         // BUKAN FK: log harus tetap ada walau data dihapus
             'entity_label' => ['type' => 'VARCHAR', 'constraint' => 150],                // snapshot kode/nama saat kejadian
             'action'       => ['type' => 'VARCHAR', 'constraint' => 10],                 // create | update | delete

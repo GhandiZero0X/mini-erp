@@ -160,7 +160,7 @@ class PurchaseOrderService
         $items = $auth['items'];
 
         try {
-            $status = $this->orders->updateWithItems($id, $header, $items);
+            $status = $this->orders->updateWithItems($id, $header, $items, $userId);
         } catch (DatabaseException $e) {
             // Cek ulang referensi (data bisa saja hilang bersamaan)
             $errors = $this->checkReferences($in, []);

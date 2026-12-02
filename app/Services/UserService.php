@@ -11,9 +11,6 @@ use Config\Auth as AuthConfig;
 /**
  * Logika bisnis UC-21 Kelola Akun Pengguna (VR-33 s.d. VR-37).
  * Controller hanya memanggil kelas ini dan menampilkan hasilnya.
- *
- * Semua method mengembalikan array:
- *   ['ok' => bool, 'code' => string, 'errors' => [field => pesan], 'message' => string]
  */
 class UserService
 {
@@ -25,7 +22,7 @@ class UserService
     {
         $this->users = $users ?? new UserModel();
         $this->roles = $roles ?? new RoleModel();
-        $this->msg = ($cfg ?? config('Auth'))->userMessages;
+        $this->msg   = ($cfg ?? config('Auth'))->userMessages;
     }
 
     /** @return array{rows: array, pager: mixed} */
@@ -51,36 +48,42 @@ class UserService
     {
         return array_values(array_filter(
             $this->roles->all(),
-            static fn(array $r) => $r['code'] !== 'admin'
+            static fn (array $r) => $r['code'] !== 'admin'
         ));
     }
 
     /** Tambah akun (UC-21 langkah 3-6). */
     public function create(array $input): array
     {
-        $in = self::clean($input);
+        $in     = self::clean($input);
         $errors = self::validateFields($in, $this->msg, true, true);
 
-        if (!isset($errors['role_id']) && !$this->roles->exists($in['role_id'])) {
-            $errors['role_id'] = $this->msg['role_required'];
+        $roleCode = null;
+        if (! isset($errors['role_id'])) {
+            $roleCode = $this->roles->codeById($in['role_id']);
+            if ($roleCode === null) {
+                $errors['role_id'] = $this->msg['role_required'];
+            }
         }
-        if (!isset($errors['username']) && $this->users->usernameExists($in['username'])) {
+        if (! isset($errors['username']) && $this->users->usernameExists($in['username'])) {
             $errors['username'] = $this->msg['username_taken'];
         }
         if ($errors !== []) {
             return $this->invalid($errors);
         }
 
+        // Akun Admin selalu permanen (tanpa masa berlaku)
+        $expiresAt = ($roleCode === 'admin') ? null : $in['expires_at'];
+
         try {
             $saved = $this->users->insertUser(
                 $in['full_name'],
                 $in['username'],
-                password_hash($in['password'], PASSWORD_DEFAULT), // hanya hash yang disimpan (NFR-01)
-                $in['role_id']
+                password_hash($in['password'], PASSWORD_DEFAULT),
+                $in['role_id'],
+                $expiresAt
             );
         } catch (DatabaseException $e) {
-            // Dua Admin menyimpan username sama bersamaan: pemeriksaan di atas lolos, constraint UNIQUE menolak.
-            // Dicek ulang ke database (tidak bergantung pada teks/nama constraint dari PostgreSQL).
             if ($this->users->usernameExists($in['username'])) {
                 return $this->invalid(['username' => $this->msg['username_taken']]);
             }
@@ -89,7 +92,7 @@ class UserService
             return $this->failure('save_failed');
         }
 
-        if (!$saved) {
+        if (! $saved) {
             return $this->users->usernameExists($in['username'])
                 ? $this->invalid(['username' => $this->msg['username_taken']])
                 : $this->failure('save_failed');
@@ -98,56 +101,56 @@ class UserService
         return $this->success('created');
     }
 
-/** Ubah nama dan peran. Username tidak dapat diubah (VR-34), jadi tidak diproses. */
-public function update(int $id, array $input): array
-{
-    $target = $this->users->findById($id);
-    if ($target === null) {
-        return $this->failure('not_found', 'not_found');
-    }
-
-    $in = self::clean($input);
-
-    // Akun Admin: peran dikunci, abaikan input role_id dari browser.
-    if ($target['role_code'] === 'admin') {
-        $roleIdByCode  = array_column($this->roles->all(), 'id', 'code');
-        $in['role_id'] = (int) ($roleIdByCode['admin'] ?? 0);
-    }
-
-    $errors = self::validateFields($in, $this->msg, false, false);
-
-    $roleCode = null;
-    if (! isset($errors['role_id'])) {
-        $roleCode = $this->roles->codeById($in['role_id']);
-
-        if ($roleCode === null) {
-            $errors['role_id'] = $this->msg['role_required'];
-        } elseif ($roleCode === 'admin' && $target['role_code'] !== 'admin') {
-            // Server-side: akun non-Admin tidak boleh dipromosikan ke Admin lewat form ubah
-            $errors['role_id'] = $this->msg['role_required'];
+    /** Ubah nama, peran, dan masa berlaku. Username tidak dapat diubah (VR-34). */
+    public function update(int $id, array $input): array
+    {
+        $target = $this->users->findById($id);
+        if ($target === null) {
+            return $this->failure('not_found', 'not_found');
         }
+
+        $in = self::clean($input);
+
+        // Akun Admin: peran & masa berlaku dikunci
+        if ($target['role_code'] === 'admin') {
+            $roleIdByCode     = array_column($this->roles->all(), 'id', 'code');
+            $in['role_id']    = (int) ($roleIdByCode['admin'] ?? 0);
+            $in['expires_at'] = null;
+        }
+
+        $errors = self::validateFields($in, $this->msg, false, false, $target['expires_at'] ?? null);
+
+        $roleCode = null;
+        if (! isset($errors['role_id'])) {
+            $roleCode = $this->roles->codeById($in['role_id']);
+
+            if ($roleCode === null) {
+                $errors['role_id'] = $this->msg['role_required'];
+            } elseif ($roleCode === 'admin' && $target['role_code'] !== 'admin') {
+                $errors['role_id'] = $this->msg['role_required'];
+            }
+        }
+        if ($errors !== []) {
+            return $this->invalid($errors);
+        }
+
+        try {
+            $status = $this->users->updateWithAdminGuard($id, $in['full_name'], $in['role_id'], $roleCode, $in['expires_at']);
+        } catch (DatabaseException $e) {
+            log_message('error', 'Gagal mengubah akun: ' . $e->getMessage());
+
+            return $this->failure('save_failed');
+        }
+
+        return match ($status) {
+            'ok'        => $this->success('updated'),
+            'not_found' => $this->failure('not_found', 'not_found'),
+            'blocked'   => $this->failure('last_admin', 'blocked'),
+            default     => $this->failure('save_failed'),
+        };
     }
-    if ($errors !== []) {
-        return $this->invalid($errors);
-    }
 
-    try {
-        $status = $this->users->updateWithAdminGuard($id, $in['full_name'], $in['role_id'], $roleCode);
-    } catch (DatabaseException $e) {
-        log_message('error', 'Gagal mengubah akun: ' . $e->getMessage());
-
-        return $this->failure('save_failed');
-    }
-
-    return match ($status) {
-        'ok'        => $this->success('updated'),
-        'not_found' => $this->failure('not_found', 'not_found'),
-        'blocked'   => $this->failure('last_admin', 'blocked'),
-        default     => $this->failure('save_failed'),
-    };
-}
-
-    /** Aktifkan/nonaktifkan akun (VR-37). Hasil 'message' menyebut tindakan yang terjadi. */
+    /** Aktifkan/nonaktifkan akun (VR-37). */
     public function toggleActive(int $id, int $actorId): array
     {
         try {
@@ -159,17 +162,17 @@ public function update(int $id, array $input): array
         }
 
         return match ($r['status']) {
-            'ok' => $this->success($r['active'] ? 'activated' : 'deactivated'),
+            'ok'        => $this->success($r['active'] ? 'activated' : 'deactivated'),
             'not_found' => $this->failure('not_found', 'not_found'),
-            'blocked' => $this->failure('last_admin', 'blocked'),
-            default => $this->failure('save_failed'),
+            'blocked'   => $this->failure('last_admin', 'blocked'),
+            default     => $this->failure('save_failed'),
         };
     }
 
     /** Reset password oleh Admin (VR-35). */
     public function resetPassword(int $id, string $password): array
     {
-        $errors = self::validateFields(['full_name' => 'x', 'username' => '', 'password' => $password, 'role_id' => 1], $this->msg, false, true);
+        $errors = self::validateFields(['full_name' => 'x', 'username' => '', 'password' => $password, 'role_id' => 1, 'expires_at' => null], $this->msg, false, true);
         if (isset($errors['password'])) {
             return $this->invalid(['password' => $errors['password']]);
         }
@@ -207,16 +210,16 @@ public function update(int $id, array $input): array
     }
 
     /**
-     * Validasi field (murni, tanpa database, sehingga mudah diuji).
+     * Validasi field (murni, tanpa database).
      *
      * @return array<string,string> field => pesan
      */
-    public static function validateFields(array $in, array $msg, bool $needUsername, bool $needPassword): array
+    public static function validateFields(array $in, array $msg, bool $needUsername, bool $needPassword, ?string $existingExpiresAt = null): array
     {
         $e = [];
 
         if ($in['full_name'] === '') {
-            $e['full_name'] = $msg['name_required'];                       // VR-33
+            $e['full_name'] = $msg['name_required'];
         } elseif (mb_strlen($in['full_name']) > 100) {
             $e['full_name'] = $msg['name_max'];
         } elseif (InputGuard::hasForbidden($in['full_name'])) {
@@ -225,24 +228,33 @@ public function update(int $id, array $input): array
 
         if ($needUsername) {
             if ($in['username'] === '') {
-                $e['username'] = $msg['username_required'];                // VR-34
+                $e['username'] = $msg['username_required'];
             } elseif (mb_strlen($in['username']) > 50) {
                 $e['username'] = $msg['username_max'];
-            } elseif (!preg_match('/^[A-Za-z0-9._-]+$/', $in['username'])) {
+            } elseif (! preg_match('/^[A-Za-z0-9._-]+$/', $in['username'])) {
                 $e['username'] = $msg['username_format'];
             }
         }
 
         if ($needPassword) {
             if ($in['password'] === '' || mb_strlen($in['password']) < 8) {
-                $e['password'] = $msg['password_invalid'];                 // VR-35
-            } elseif (strlen($in['password']) > 72) {                      // bcrypt hanya membaca 72 byte pertama
+                $e['password'] = $msg['password_invalid'];
+            } elseif (strlen($in['password']) > 72) {
                 $e['password'] = $msg['password_max'];
             }
         }
 
         if ($in['role_id'] <= 0) {
-            $e['role_id'] = $msg['role_required'];                         // VR-36
+            $e['role_id'] = $msg['role_required'];
+        }
+
+        if ($in['expires_at'] !== null) {
+            $dt = \DateTimeImmutable::createFromFormat('Y-m-d', $in['expires_at']);
+            if ($dt === false || $dt->format('Y-m-d') !== $in['expires_at']) {
+                $e['expires_at'] = $msg['expires_invalid'];
+            } elseif ($in['expires_at'] !== $existingExpiresAt && $in['expires_at'] < date('Y-m-d')) {
+                $e['expires_at'] = $msg['expires_past'];
+            }
         }
 
         return $e;
@@ -251,11 +263,14 @@ public function update(int $id, array $input): array
     /** Samakan tipe & buang spasi di tepi (password sengaja tidak di-trim). */
     public static function clean(array $input): array
     {
+        $rawExp = trim((string) ($input['expires_at'] ?? ''));
+
         return [
-            'full_name' => InputGuard::squish((string) ($input['full_name'] ?? '')),
-            'username' => InputGuard::trimAll((string) ($input['username'] ?? '')),
-            'password' => (string) ($input['password'] ?? ''),
-            'role_id' => (int) ($input['role_id'] ?? 0),
+            'full_name'  => InputGuard::squish((string) ($input['full_name'] ?? '')),
+            'username'   => InputGuard::trimAll((string) ($input['username'] ?? '')),
+            'password'   => (string) ($input['password'] ?? ''),
+            'role_id'    => (int) ($input['role_id'] ?? 0),
+            'expires_at' => $rawExp !== '' ? $rawExp : null,
         ];
     }
 

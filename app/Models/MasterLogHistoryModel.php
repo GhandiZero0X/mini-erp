@@ -8,13 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Pembaca riwayat perubahan data master (tabel master_logs). HANYA-BACA.
- *
- * Penulisan log dilakukan di tempat lain (saat create/update/delete master data);
- * kelas ini sengaja tidak punya allowedFields supaya tidak bisa dipakai menulis.
- *
- * normalizeFilter() + search() sengaja dibuat terpisah dari tampilan agar fitur
- * "Unduh Excel" nanti cukup memanggil keduanya dengan $limit = null.
+ * Pembaca riwayat perubahan data master & transaksi (tabel master_logs). HANYA-BACA.
  */
 class MasterLogHistoryModel extends Model
 {
@@ -24,13 +18,17 @@ class MasterLogHistoryModel extends Model
     protected $useTimestamps = false;
     protected $allowedFields = [];
 
-    /** Jenis data master => label tampilan. */
+    /** Jenis data master & transaksi => label tampilan. */
     public const ENTITY_TYPES = [
-        'unit'     => 'Satuan',
-        'category' => 'Kategori',
-        'product'  => 'Produk',
-        'supplier' => 'Supplier',
-        'customer' => 'Customer',
+        'unit'           => 'Satuan',
+        'category'       => 'Kategori',
+        'product'        => 'Produk',
+        'supplier'       => 'Supplier',
+        'customer'       => 'Customer',
+        'purchase_order' => 'Purchase Order',
+        'goods_receipt'  => 'Goods Receipt',
+        'sales_order'    => 'Sales Order',
+        'delivery'       => 'Delivery',
     ];
 
     public const ACTIONS = ['create' => 'Dibuat', 'update' => 'Diubah', 'delete' => 'Dihapus'];
@@ -42,19 +40,38 @@ class MasterLogHistoryModel extends Model
     private const IGNORED_ON_UPDATE = ['updated_at', 'created_at', 'deleted_at'];
 
     private const FIELD_LABELS = [
-        'code'           => 'Kode',
-        'name'           => 'Nama',
-        'description'    => 'Deskripsi',
-        'address'        => 'Alamat',
-        'phone'          => 'Telepon',
-        'email'          => 'Email',
-        'contact_person' => 'Kontak',
-        'category_id'    => 'ID Kategori',
-        'unit_id'        => 'ID Satuan',
-        'purchase_price' => 'Harga Beli',
-        'selling_price'  => 'Harga Jual',
-        'min_stock'      => 'Stok Minimum',
-        'is_active'      => 'Status',
+        'code'              => 'Kode',
+        'name'              => 'Nama',
+        'description'       => 'Deskripsi',
+        'address'           => 'Alamat',
+        'phone'             => 'Telepon',
+        'email'             => 'Email',
+        'contact_person'    => 'Kontak',
+        'category_id'       => 'ID Kategori',
+        'unit_id'           => 'ID Satuan',
+        'purchase_price'    => 'Harga Beli',
+        'selling_price'     => 'Harga Jual',
+        'min_stock'         => 'Stok Minimum',
+        'is_active'         => 'Status',
+        'po_number'         => 'No. PO',
+        'po_date'           => 'Tanggal PO',
+        'supplier_id'       => 'ID Supplier',
+        'gr_number'         => 'No. GR',
+        'purchase_order_id' => 'ID Purchase Order',
+        'receipt_date'      => 'Tanggal Penerimaan',
+        'so_number'         => 'No. SO',
+        'so_date'           => 'Tanggal SO',
+        'customer_id'       => 'ID Customer',
+        'delivery_number'   => 'No. Delivery',
+        'sales_order_id'    => 'ID Sales Order',
+        'delivery_date'     => 'Tanggal Pengiriman',
+        'status'            => 'Status',
+        'total_amount'      => 'Total',
+        'approved_by'       => 'Disetujui Oleh (ID)',
+        'cancelled_by'      => 'Dibatalkan Oleh (ID)',
+        'cancel_reason'     => 'Alasan Pembatalan',
+        'items'             => 'Daftar Item',
+        'cancelled_item'    => 'Item Dibatalkan',
     ];
 
     // ==================================================================
@@ -62,10 +79,6 @@ class MasterLogHistoryModel extends Model
     // ==================================================================
 
     /**
-     * Bersihkan & validasi input (query string) menjadi filter yang aman.
-     * Bila start/end sama sekali tidak dikirim, dipakai 30 hari terakhir.
-     * Bila dikirim kosong, berarti tanpa batas.
-     *
      * @return array{0: array<string,mixed>, 1: array<string,string>} [filter, errors]
      */
     public function normalizeFilter(array $in): array
@@ -118,7 +131,6 @@ class MasterLogHistoryModel extends Model
         $tz = new DateTimeZone(date_default_timezone_get());
         $b  = $this->db->table('master_logs l')->join('users u', 'u.id = l.changed_by', 'left');
 
-        // created_at bertipe timestamptz: batas hari dihitung di zona waktu aplikasi
         if ($f['start'] !== '') {
             $b->where('l.created_at >=', (new DateTimeImmutable($f['start'], $tz))->setTime(0, 0)->format('Y-m-d H:i:sP'));
         }
@@ -138,7 +150,6 @@ class MasterLogHistoryModel extends Model
             $b->where('l.changed_by', $f['changed_by']);
         }
         if ($f['q'] !== '') {
-            // Cari pada snapshot kode/nama; wildcard dari pengguna di-escape
             $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $f['q']) . '%';
             $b->groupStart()->where('l.entity_label ILIKE ' . $this->db->escape($like) . " ESCAPE '\\'", null, false);
             if (ctype_digit($f['q']) && strlen($f['q']) <= 9) {
@@ -221,11 +232,6 @@ class MasterLogHistoryModel extends Model
     }
 
     /**
-     * Ubah JSON old/new menjadi daftar perubahan siap tampil.
-     *  - create: semua nilai baru
-     *  - delete: semua nilai lama
-     *  - update: hanya kolom yang berubah (old -> new)
-     *
      * @return list<array{field:string,label:string,old:?string,new:?string}>
      */
     public static function buildChanges(string $action, mixed $oldJson, mixed $newJson): array
@@ -286,7 +292,6 @@ class MasterLogHistoryModel extends Model
 
     private static function fmt(string $key, mixed $v): string
     {
-        // Jangan pernah menampilkan kredensial, walau suatu saat ikut tercatat
         if (preg_match('/pass|hash|token|secret/i', $key) === 1) {
             return '••••••';
         }
@@ -297,6 +302,34 @@ class MasterLogHistoryModel extends Model
             return $key === 'is_active' ? ($v ? 'Aktif' : 'Nonaktif') : ($v ? 'Ya' : 'Tidak');
         }
         if (is_array($v)) {
+            if ($key === 'items') {
+                $parts = [];
+                foreach ($v as $it) {
+                    if (! is_array($it)) {
+                        continue;
+                    }
+                    $pid  = $it['product_id'] ?? '?';
+                    $qty  = $it['quantity'] ?? $it['quantity_received'] ?? $it['quantity_delivered'] ?? 0;
+                    $line = "Produk #{$pid} (Qty: {$qty}";
+                    if (isset($it['unit_price'])) {
+                        $line .= ", Harga: {$it['unit_price']}";
+                    }
+                    $line .= ')';
+                    $parts[] = $line;
+                }
+                return $parts !== [] ? implode('; ', $parts) : '(kosong)';
+            }
+
+            if ($key === 'cancelled_item') {
+                $pid = $v['product_id'] ?? '?';
+                $qty = $v['cancelled_qty'] ?? 0;
+                $res = "Produk #{$pid} (Batal: {$qty})";
+                if (! empty($v['cancel_reason'])) {
+                    $res .= " — {$v['cancel_reason']}";
+                }
+                return $res;
+            }
+
             return (string) json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
         $s = (string) $v;

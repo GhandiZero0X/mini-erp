@@ -3,9 +3,9 @@
  * Form tambah (mode=create) dan ubah (mode=edit) pengguna (UI-23).
  * Saat ubah: username dikunci (VR-34) dan tidak ada kolom password (gunakan Reset Password).
  */
-$isEdit = $mode === 'edit';
-$val = static fn(string $key, $fallback = '') => $old[$key] ?? $fallback;
-$invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
+$isEdit  = $mode === 'edit';
+$val     = static fn (string $key, $fallback = '') => $old[$key] ?? $fallback;
+$invalid = static fn (string $key) => isset($errors[$key]) ? ' is-invalid' : '';
 ?>
 <?= $this->extend('layouts/main') ?>
 
@@ -172,7 +172,7 @@ $invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
         </span>
         <div>
             <h2><?= esc($title) ?></h2>
-            <p><?= $isEdit ? 'Perbarui data dan hak akses pengguna.' : 'Lengkapi data pengguna baru.' ?></p>
+            <p><?= $isEdit ? 'Perbarui data, hak akses, dan masa berlaku akun.' : 'Lengkapi data pengguna baru.' ?></p>
         </div>
     </div>
     <a href="<?= site_url('users') ?>" class="btn btn-sm btn-back">
@@ -228,18 +228,18 @@ $invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
             </div>
         </section>
 
-        <!-- 2. Keamanan & Akses -->
+        <!-- 2. Keamanan, Akses & Masa Berlaku -->
         <section class="usr-sec">
             <div class="usr-sec-head">
                 <span class="usr-sec-ico"><i class="bi bi-shield-lock"></i></span>
                 <div>
-                    <h3>Keamanan & Hak Akses</h3>
-                    <p>Atur password awal dan peran pengguna dalam sistem.</p>
+                    <h3>Keamanan, Hak Akses &amp; Masa Berlaku</h3>
+                    <p>Atur password awal, peran pengguna, dan batas tanggal aktif akun.</p>
                 </div>
             </div>
 
             <div class="row g-3">
-                <?php if (!$isEdit): ?>
+                <?php if (! $isEdit): ?>
                 <div class="col-md-6">
                     <label for="password" class="form-label">Password Awal <span class="text-danger">*</span></label>
                     <div class="input-group has-validation">
@@ -255,17 +255,15 @@ $invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
                 </div>
                 <?php endif; ?>
 
-                <div class="<?= $isEdit ? 'col-md-12' : 'col-md-6' ?>">
+                <div class="col-md-6">
                     <label for="role_id" class="form-label">Peran <span class="text-danger">*</span></label>
                     <?php
-                    $roleLocked = $roleLocked ?? false;
-                    // Saat ubah: pilih peran saat ini; setelah gagal validasi: pertahankan pilihan terakhir
+                    $roleLocked   = $roleLocked ?? false;
                     $roleIdByCode = array_column($roles, 'id', 'code');
-                    $selected = (int) $val('role_id', $user ? ($roleIdByCode[$user['role_code']] ?? 0) : 0);
+                    $selected     = (int) $val('role_id', $user ? ($roleIdByCode[$user['role_code']] ?? 0) : 0);
                     ?>
 
                     <?php if ($roleLocked): ?>
-                    <!-- Akun Admin: peran dikunci, role_id dikirim lewat hidden input -->
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-person-gear"></i></span>
                         <input type="text" class="form-control" id="role_id" value="<?= esc($user['role_name']) ?>"
@@ -288,6 +286,39 @@ $invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
                     <div class="invalid-feedback d-block"><?= esc($errors['role_id'] ?? '') ?></div>
                     <?php endif; ?>
                 </div>
+
+                <div class="col-md-6">
+                    <label for="expires_at" class="form-label">Berlaku Sampai</label>
+                    <?php
+                    $expVal = (string) $val('expires_at', $user['expires_at'] ?? '');
+                    $minExp = ($isEdit && ! empty($user['expires_at']) && $user['expires_at'] < date('Y-m-d'))
+                        ? $user['expires_at']
+                        : date('Y-m-d');
+                    ?>
+                    <?php if ($roleLocked): ?>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-calendar-check"></i></span>
+                        <input type="text" class="form-control" value="Permanen (Selamanya)" disabled>
+                    </div>
+                    <div class="form-text mt-1">Akun Administrator tidak memiliki batas masa berlaku.</div>
+                    <?php else: ?>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-calendar-event"></i></span>
+                        <input type="date" class="form-control<?= $invalid('expires_at') ?>" id="expires_at"
+                            name="expires_at" min="<?= esc($minExp) ?>" value="<?= esc($expVal) ?>">
+                        <button type="button" class="btn btn-outline-secondary border" id="clearExpiry"
+                            title="Hapus batas tanggal (Permanen)" tabindex="-1">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
+                    <?php if (! empty($errors['expires_at'])): ?>
+                    <div class="invalid-feedback d-block"><?= esc($errors['expires_at']) ?></div>
+                    <?php else: ?>
+                    <div class="form-text mt-1">Kosongkan jika akun berlaku permanen. Jika diisi, akun aktif sampai
+                        akhir tanggal tersebut.</div>
+                    <?php endif; ?>
+                    <?php endif; ?>
+                </div>
             </div>
         </section>
 
@@ -302,7 +333,6 @@ $invalid = static fn(string $key) => isset($errors[$key]) ? ' is-invalid' : '';
 </div>
 
 <script>
-// Tombol tampilkan/sembunyikan password agar Admin tidak salah ketik password awal
 const toggle = document.getElementById('togglePassword');
 if (toggle) {
     toggle.addEventListener('click', () => {
@@ -310,6 +340,14 @@ if (toggle) {
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
         toggle.querySelector('i').className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+    });
+}
+
+const clearExpiry = document.getElementById('clearExpiry');
+if (clearExpiry) {
+    clearExpiry.addEventListener('click', () => {
+        const expInput = document.getElementById('expires_at');
+        if (expInput) expInput.value = '';
     });
 }
 </script>

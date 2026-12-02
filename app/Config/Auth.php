@@ -19,6 +19,7 @@ class Auth extends BaseConfig
     public array $messages = [
         'required'  => 'Username dan password wajib diisi.',
         'invalid'   => 'Username atau password salah.',
+        'expired'   => 'Masa berlaku akun Anda telah berakhir. Hubungi Admin untuk perpanjangan.',
         'locked'    => 'Akun terkunci sementara karena terlalu banyak percobaan gagal. Hubungi Admin atau coba lagi nanti.',
         'forbidden' => 'Anda tidak memiliki hak akses ke halaman ini.',
         'logout'    => 'Anda telah berhasil keluar.',
@@ -35,6 +36,8 @@ class Auth extends BaseConfig
         'password_invalid'  => 'Password wajib diisi dan minimal 8 karakter.',
         'password_max'      => 'Password maksimal 72 karakter.',
         'role_required'     => 'Peran wajib dipilih.',
+        'expires_invalid'   => 'Format tanggal masa berlaku tidak valid (YYYY-MM-DD).',
+        'expires_past'      => 'Tanggal masa berlaku tidak boleh lebih kecil dari hari ini.',
         'last_admin'        => 'Akun ini tidak dapat dinonaktifkan atau diubah perannya karena sistem harus memiliki minimal satu Admin aktif.',
         'not_found'         => 'Data tidak ditemukan.',
         'save_failed'       => 'Data gagal disimpan. Silakan coba lagi.',
@@ -46,9 +49,6 @@ class Auth extends BaseConfig
         'unlocked'          => 'Kunci akun berhasil dibuka.',
     ];
 
-    /**
-     * Matriks hak akses modul & widget dashboard bawaan (untuk seeder & fallback).
-     */
     public array $permissions = [
         // --- Hak Akses Modul ---
         'master_data'     => ['admin' => 'W', 'purchasing' => 'R', 'sales' => 'R'],
@@ -102,9 +102,6 @@ class Auth extends BaseConfig
         'dash_wh_move'       => ['gudang' => 'R'],
     ];
 
-    /**
-     * Katalog modul, aksi, dan widget dashboard untuk matriks pengaturan hak akses per role.
-     */
     public array $featureCatalog = [
         'Master Data' => [
             'master_data' => [

@@ -16,6 +16,7 @@ class CreateUsersTable extends Migration
             'password_hash'      => ['type' => 'VARCHAR', 'constraint' => 255],
             'role_id'            => ['type' => 'INT'],
             'is_active'          => ['type' => 'BOOLEAN', 'default' => new RawSql('true')],
+            'expires_at'         => ['type' => 'DATE', 'null' => true],
             'failed_login_count' => ['type' => 'SMALLINT', 'default' => 0],
             'locked_until'       => ['type' => 'TIMESTAMPTZ', 'null' => true],
             'last_login_at'      => ['type' => 'TIMESTAMPTZ', 'null' => true],
@@ -26,7 +27,7 @@ class CreateUsersTable extends Migration
         $this->forge->addUniqueKey('username', 'uq_users_username');
         $this->forge->addKey('role_id', false, false, 'idx_users_role_id');
         $this->forge->addKey('is_active', false, false, 'idx_users_is_active');
-        // addForeignKey(kolom, tabel_ref, kolom_ref, ON UPDATE, ON DELETE, nama)
+        $this->forge->addKey('expires_at', false, false, 'idx_users_expires_at');
         $this->forge->addForeignKey('role_id', 'roles', 'id', 'RESTRICT', 'RESTRICT', 'fk_users_role');
         $this->forge->createTable('users');
 

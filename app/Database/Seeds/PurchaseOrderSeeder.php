@@ -2,6 +2,7 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Database\Seeder;
 use RuntimeException;
 
@@ -90,60 +91,161 @@ class PurchaseOrderSeeder extends Seeder
             ],
         ];
 
+        $logger = new MasterLogger($this->db);
+
         foreach ($orders as $o) {
-            // Idempotent
             if ($this->db->table('purchase_orders')->where('po_number', $o['number'])->countAllResults() > 0) {
                 continue;
             }
 
             $this->db->transStart();
 
-            $total = 0;
+            $initialTotal = 0;
+            $finalTotal   = 0;
+            $itemsLog     = [];
+
             foreach ($o['items'] as $itemRow) {
-                $qty          = $itemRow[1];
-                $price        = $itemRow[2];
+                $code         = $itemRow[0];
+                $qty          = (int) $itemRow[1];
+                $price        = (float) $itemRow[2];
                 $cancelMeta   = $itemRow[3] ?? [];
                 $cancelledQty = (int) ($cancelMeta['cancelled_qty'] ?? 0);
                 $effectiveQty = max(0, $qty - $cancelledQty);
+                $productId    = $this->productId($code);
 
-                $total += $effectiveQty * $price;
+                $initialTotal += $qty * $price;
+                $finalTotal   += $effectiveQty * $price;
+
+                $itemsLog[] = [
+                    'product_id' => $productId,
+                    'quantity'   => $qty,
+                    'unit_price' => number_format($price, 2, '.', ''),
+                    'subtotal'   => number_format($qty * $price, 2, '.', ''),
+                ];
             }
+
+            $supplierId  = $this->idByName('suppliers', $o['supplier']);
+            $creatorId   = $this->userId($o['created_by']);
+            $createdAt   = $o['date'] . ' 09:00:00+07';
+            $approvedBy  = isset($o['approved_by']) ? $this->userId($o['approved_by']) : null;
+            $approvedAt  = isset($o['approved_by']) ? $o['date'] . ' 14:00:00+07' : null;
+            $cancelledBy = isset($o['cancelled_by']) ? $this->userId($o['cancelled_by']) : null;
+            $cancelledAt = isset($o['cancelled_by']) ? $o['cancelled_date'] . ' 10:00:00+07' : null;
 
             $this->db->table('purchase_orders')->insert([
                 'po_number'     => $o['number'],
                 'po_date'       => $o['date'],
-                'supplier_id'   => $this->idByName('suppliers', $o['supplier']),
+                'supplier_id'   => $supplierId,
                 'status'        => $o['status'],
-                'total_amount'  => $total,
-                'created_by'    => $this->userId($o['created_by']),
-                'created_at'    => $o['date'] . ' 09:00:00+07',
-                'approved_by'   => isset($o['approved_by']) ? $this->userId($o['approved_by']) : null,
-                'approved_at'   => isset($o['approved_by']) ? $o['date'] . ' 14:00:00+07' : null,
-                'cancelled_by'  => isset($o['cancelled_by']) ? $this->userId($o['cancelled_by']) : null,
-                'cancelled_at'  => isset($o['cancelled_by']) ? $o['cancelled_date'] . ' 10:00:00+07' : null,
+                'total_amount'  => $finalTotal,
+                'created_by'    => $creatorId,
+                'created_at'    => $createdAt,
+                'approved_by'   => $approvedBy,
+                'approved_at'   => $approvedAt,
+                'cancelled_by'  => $cancelledBy,
+                'cancelled_at'  => $cancelledAt,
                 'cancel_reason' => $o['cancel_reason'] ?? null,
             ]);
-            $poId = $this->db->insertID();
+            $poId = (int) $this->db->insertID();
+
+            // Log 1: Pembuatan PO (selalu berawal dari Draft)
+            $logger->log(
+                'purchase_order',
+                $poId,
+                $o['number'],
+                MasterLogger::CREATE,
+                null,
+                [
+                    'po_number'    => $o['number'],
+                    'po_date'      => $o['date'],
+                    'supplier_id'  => $supplierId,
+                    'status'       => 'Draft',
+                    'total_amount' => number_format($initialTotal, 2, '.', ''),
+                    'items'        => $itemsLog,
+                ],
+                $creatorId,
+                'seeder',
+                $createdAt
+            );
+
+            // Log 2: Persetujuan PO (jika Approved)
+            if ($approvedBy !== null) {
+                $logger->log(
+                    'purchase_order',
+                    $poId,
+                    $o['number'],
+                    MasterLogger::UPDATE,
+                    ['status' => 'Draft', 'approved_by' => null],
+                    ['status' => 'Approved', 'approved_by' => $approvedBy],
+                    $approvedBy,
+                    'seeder',
+                    $approvedAt
+                );
+            }
 
             foreach ($o['items'] as $itemRow) {
                 $code         = $itemRow[0];
-                $qty          = $itemRow[1];
-                $price        = $itemRow[2];
+                $qty          = (int) $itemRow[1];
+                $price        = (float) $itemRow[2];
                 $cancelMeta   = $itemRow[3] ?? [];
                 $cancelledQty = (int) ($cancelMeta['cancelled_qty'] ?? 0);
                 $effectiveQty = max(0, $qty - $cancelledQty);
+                $productId    = $this->productId($code);
+                $itemCancelBy = $cancelledQty > 0 ? $this->userId($cancelMeta['cancelled_by']) : null;
+                $itemCancelAt = $cancelledQty > 0 ? ($cancelMeta['cancelled_at'] ?? $o['date'] . ' 15:00:00+07') : null;
 
                 $this->db->table('purchase_order_items')->insert([
                     'purchase_order_id' => $poId,
-                    'product_id'        => $this->productId($code),
+                    'product_id'        => $productId,
                     'quantity'          => $qty,
                     'cancelled_qty'     => $cancelledQty,
                     'unit_price'        => $price,
                     'subtotal'          => $effectiveQty * $price,
                     'cancel_reason'     => $cancelledQty > 0 ? ($cancelMeta['cancel_reason'] ?? null) : null,
-                    'cancelled_by'      => $cancelledQty > 0 ? $this->userId($cancelMeta['cancelled_by']) : null,
-                    'cancelled_at'      => $cancelledQty > 0 ? ($cancelMeta['cancelled_at'] ?? $o['date'] . ' 15:00:00+07') : null,
+                    'cancelled_by'      => $itemCancelBy,
+                    'cancelled_at'      => $itemCancelAt,
                 ]);
+                $poItemId = (int) $this->db->insertID();
+
+                if ($cancelledQty > 0) {
+                    $logger->log(
+                        'purchase_order',
+                        $poId,
+                        $o['number'],
+                        MasterLogger::UPDATE,
+                        [
+                            'cancelled_item' => ['item_id' => $poItemId, 'product_id' => $productId, 'cancelled_qty' => 0],
+                            'total_amount'   => number_format($initialTotal, 2, '.', ''),
+                        ],
+                        [
+                            'cancelled_item' => [
+                                'item_id'       => $poItemId,
+                                'product_id'    => $productId,
+                                'cancelled_qty' => $cancelledQty,
+                                'cancel_reason' => $cancelMeta['cancel_reason'] ?? null,
+                            ],
+                            'total_amount' => number_format($finalTotal, 2, '.', ''),
+                        ],
+                        $itemCancelBy,
+                        'seeder',
+                        $itemCancelAt
+                    );
+                }
+            }
+
+            // Log 3: Pembatalan PO (jika Dibatalkan)
+            if ($o['status'] === 'Dibatalkan' && $cancelledBy !== null) {
+                $logger->log(
+                    'purchase_order',
+                    $poId,
+                    $o['number'],
+                    MasterLogger::UPDATE,
+                    ['status' => $approvedBy !== null ? 'Approved' : 'Draft', 'cancelled_by' => null, 'cancel_reason' => null],
+                    ['status' => 'Dibatalkan', 'cancelled_by' => $cancelledBy, 'cancel_reason' => $o['cancel_reason'] ?? null],
+                    $cancelledBy,
+                    'seeder',
+                    $cancelledAt
+                );
             }
 
             $this->db->transComplete();

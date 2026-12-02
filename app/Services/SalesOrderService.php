@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Libraries\MasterLogger;
 use App\Models\SalesOrderModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use Config\Documents;
@@ -113,7 +114,7 @@ class SalesOrderService
         $items = $auth['items'];
 
         try {
-            $status = $this->orders->updateWithItems($id, $header, $items);
+            $status = $this->orders->updateWithItems($id, $header, $items, $userId);
         } catch (DatabaseException $e) {
             log_message('error', 'Gagal memperbarui SO: ' . $e->getMessage());
             return $this->failure('save_failed');
@@ -253,6 +254,7 @@ class SalesOrderService
             ]);
             $poId = $db->insertID();
 
+            $poItemsLog = [];
             $total = 0;
             foreach ($shortages as $s) {
                 $subtotal = $s['qty'] * $s['price'];
@@ -265,9 +267,34 @@ class SalesOrderService
                     'unit_price'        => $s['price'],
                     'subtotal'          => $subtotal,
                 ]);
+                $poItemsLog[] = [
+                    'product_id' => (int) $s['product_id'],
+                    'quantity'   => (int) $s['qty'],
+                    'unit_price' => (string) $s['price'],
+                    'subtotal'   => (string) $subtotal,
+                ];
             }
 
             $db->table('purchase_orders')->where('id', $poId)->update(['total_amount' => $total]);
+
+            (new MasterLogger($db))->log(
+                'purchase_order',
+                (int) $poId,
+                $poNumber,
+                MasterLogger::CREATE,
+                null,
+                [
+                    'po_number'     => $poNumber,
+                    'po_date'       => date('Y-m-d'),
+                    'supplier_id'   => (int) $supplier['id'],
+                    'status'        => 'Draft',
+                    'total_amount'  => (string) $total,
+                    'cancel_reason' => 'AUTO-PO: Dari kekurangan stok SO #' . $soId,
+                    'items'         => $poItemsLog,
+                ],
+                $userId
+            );
+
             $db->transCommit();
         } catch (\Throwable $e) {
             $db->transRollback();

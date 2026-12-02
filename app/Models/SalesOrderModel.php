@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Libraries\MasterLogger;
 use App\Services\DocumentNumberService;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use CodeIgniter\Model;
@@ -13,6 +14,24 @@ class SalesOrderModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = false;
+
+    private ?MasterLogger $logger = null;
+
+    private function logger(): MasterLogger
+    {
+        return $this->logger ??= new MasterLogger($this->db);
+    }
+
+    /** @return list<array<string,mixed>> */
+    private static function formatItemsForLog(array $items): array
+    {
+        return array_map(static fn (array $it): array => [
+            'product_id' => (int) $it['product_id'],
+            'quantity'   => (int) $it['quantity'],
+            'unit_price' => (string) $it['unit_price'],
+            'subtotal'   => (string) $it['subtotal'],
+        ], $items);
+    }
 
     public function listPage(string $search = '', string $status = '', int $perPage = 10): array
     {
@@ -130,12 +149,15 @@ class SalesOrderModel extends Model
         return $rows;
     }
 
-        public function updateWithItems(int $id, array $h, array $items): string
+        public function updateWithItems(int $id, array $h, array $items, int $userId = 0): string
     {
         $this->db->transBegin();
         try {
             // 1. Kunci baris SO
-            $row = $this->run('SELECT status FROM sales_orders WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            $row = $this->run(
+                'SELECT so_number, so_date, customer_id, total_amount, status FROM sales_orders WHERE id = ? FOR UPDATE',
+                [$id]
+            )->getRowArray();
             if (! $row) {
                 $this->db->transRollback();
                 return 'not_found';
@@ -155,6 +177,11 @@ class SalesOrderModel extends Model
                 $this->db->transRollback();
                 return 'has_active_delivery';
             }
+
+            $oldItems = $this->run(
+                'SELECT product_id, quantity, unit_price, subtotal FROM sales_order_items WHERE sales_order_id = ? ORDER BY id',
+                [$id]
+            )->getResultArray();
 
             // 3. Update Header
             $this->run(
@@ -215,6 +242,32 @@ class SalesOrderModel extends Model
                 }
                 // Hapus jika produk belum pernah masuk ke DO sama sekali
                 $this->run('DELETE FROM sales_order_items WHERE id = ?', [$old['id']]);
+            }
+
+            $oldSnap = [
+                'so_date'      => (string) $row['so_date'],
+                'customer_id'  => (int) $row['customer_id'],
+                'total_amount' => (string) $row['total_amount'],
+                'items'        => self::formatItemsForLog($oldItems),
+            ];
+            $newSnap = [
+                'so_date'      => (string) $h['so_date'],
+                'customer_id'  => (int) $h['customer_id'],
+                'total_amount' => (string) $h['total_amount'],
+                'items'        => self::formatItemsForLog($items),
+            ];
+            [$oldDiff, $newDiff] = MasterLogger::diff($oldSnap, $newSnap);
+            $actorId = $userId > 0 ? $userId : (int) ($h['created_by'] ?? 0);
+            if ($newDiff !== [] && $actorId > 0) {
+                $this->logger()->log(
+                    'sales_order',
+                    $id,
+                    (string) $row['so_number'],
+                    MasterLogger::UPDATE,
+                    $oldDiff,
+                    $newDiff,
+                    $actorId
+                );
             }
 
             $this->db->transCommit();
@@ -327,6 +380,24 @@ class SalesOrderModel extends Model
                          $it['price_master'] ?? null, $it['price_approved_by'] ?? null, $it['price_approved_at'] ?? null]
                 );
             }
+
+            $this->logger()->log(
+                'sales_order',
+                $id,
+                $number,
+                MasterLogger::CREATE,
+                null,
+                [
+                    'so_number'    => $number,
+                    'so_date'      => $h['so_date'],
+                    'customer_id'  => (int) $h['customer_id'],
+                    'status'       => Documents::SO_OPEN,
+                    'total_amount' => (string) $h['total_amount'],
+                    'items'        => self::formatItemsForLog($items),
+                ],
+                (int) $h['created_by']
+            );
+
             $this->db->transCommit();
             return ['id' => $id, 'so_number' => $number];
         } catch (\Throwable $e) {
@@ -344,7 +415,10 @@ class SalesOrderModel extends Model
     {
         $this->db->transBegin();
         try {
-            $row = $this->run('SELECT status FROM sales_orders WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            $row = $this->run(
+                'SELECT so_number, status, cancelled_by, cancel_reason FROM sales_orders WHERE id = ? FOR UPDATE',
+                [$id]
+            )->getRowArray();
             if (! $row) { $this->db->transRollback(); return 'not_found'; }
             if ($row['status'] !== Documents::SO_OPEN) { $this->db->transRollback(); return 'not_cancellable'; }
 
@@ -361,6 +435,25 @@ class SalesOrderModel extends Model
                  WHERE id = ?',
                 [Documents::SO_CANCELLED, $userId, $reason, $id]
             );
+
+            $this->logger()->log(
+                'sales_order',
+                $id,
+                (string) $row['so_number'],
+                MasterLogger::UPDATE,
+                [
+                    'status'        => $row['status'],
+                    'cancelled_by'  => $row['cancelled_by'],
+                    'cancel_reason' => $row['cancel_reason'],
+                ],
+                [
+                    'status'        => Documents::SO_CANCELLED,
+                    'cancelled_by'  => $userId,
+                    'cancel_reason' => $reason,
+                ],
+                $userId
+            );
+
             $this->db->transCommit();
             return 'ok';
         } catch (\Throwable $e) {

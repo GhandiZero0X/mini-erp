@@ -27,7 +27,9 @@ class DeliveryService
     public function find(int $id): ?array
     {
         $dl = $this->deliveries->findById($id);
-        if ($dl === null) { return null; }
+        if ($dl === null) {
+            return null;
+        }
         $dl['items']     = $this->deliveries->itemsOf($id);
         $dl['total_qty'] = array_sum(array_column($dl['items'], 'quantity_delivered'));
         return $dl;
@@ -41,12 +43,18 @@ class DeliveryService
     public function create(int $soId, array $input, int $userId): array
     {
         $so = $this->orders->find($soId);
-        if ($so === null)            { return $this->failure('so_not_found', 'not_found'); }
-        if (! $so['deliverable'])    { return $this->failure('delivery_not_receivable', 'not_receivable'); }
+        if ($so === null) {
+            return $this->failure('so_not_found', 'not_found');
+        }
+        if (! $so['deliverable']) {
+            return $this->failure('delivery_not_receivable', 'not_receivable');
+        }
 
         $in     = self::clean($input);
         $errors = self::validateFields($in, $so['items'], $this->msg);
-        if ($errors !== []) { return $this->invalid($errors); }
+        if ($errors !== []) {
+            return $this->invalid($errors);
+        }
 
         $qtyByItem = [];
         foreach ($so['items'] as $it) {
@@ -54,7 +62,6 @@ class DeliveryService
         }
 
         try {
-            // Model menangani transaksi dan pengurangan stok
             $r = $this->deliveries->createFromSo($soId, $in['delivery_date'], $qtyByItem, $userId);
         } catch (DatabaseException $e) {
             log_message('error', 'Gagal menyimpan Delivery: ' . $e->getMessage());
@@ -63,7 +70,7 @@ class DeliveryService
 
         switch ($r['status']) {
             case 'ok':
-                $res = $this->success('delivery_created');
+                $res       = $this->success('delivery_created');
                 $res['id'] = $r['id'];
                 return $res;
             case 'not_found':
@@ -93,8 +100,12 @@ class DeliveryService
     public function cancel(int $id, array $input, int $userId): array
     {
         $reason = trim((string) ($input['cancel_reason'] ?? ''));
-        if ($reason === '') { return $this->invalid(['cancel_reason' => $this->msg['cancel_reason_required']]); }
-        if (mb_strlen($reason) > 500) { return $this->invalid(['cancel_reason' => $this->msg['cancel_reason_max']]); }
+        if ($reason === '') {
+            return $this->invalid(['cancel_reason' => $this->msg['cancel_reason_required']]);
+        }
+        if (mb_strlen($reason) > 500) {
+            return $this->invalid(['cancel_reason' => $this->msg['cancel_reason_max']]);
+        }
 
         try {
             $r = $this->deliveries->cancel($id, $userId, $reason);
@@ -111,9 +122,14 @@ class DeliveryService
         };
     }
 
-    public function activate(int $id): array
+    public function activate(int $id, int $userId): array
     {
-        $status = $this->deliveries->activate($id);
+        try {
+            $status = $this->deliveries->activate($id, $userId);
+        } catch (DatabaseException $e) {
+            log_message('error', 'Gagal mengaktifkan Delivery: ' . $e->getMessage());
+            return $this->failure('save_failed');
+        }
 
         return match ($status) {
             'ok'            => $this->success('delivery_activated'),
@@ -156,8 +172,11 @@ class DeliveryService
             }
             $sum += (int) $raw;
         }
-        if ($errors !== [])       { $e['quantities'] = $errors; }
-        elseif ($sum === 0)       { $e['items'] = $msg['delivery_nothing']; }
+        if ($errors !== []) {
+            $e['quantities'] = $errors;
+        } elseif ($sum === 0) {
+            $e['items'] = $msg['delivery_nothing'];
+        }
         return $e;
     }
 
@@ -170,10 +189,12 @@ class DeliveryService
     {
         return ['ok' => true, 'code' => 'ok', 'errors' => [], 'message' => $this->msg[$key], 'id' => null];
     }
+
     private function failure(string $key, string $code = 'failed'): array
     {
         return ['ok' => false, 'code' => $code, 'errors' => [], 'message' => $this->msg[$key], 'id' => null];
     }
+
     private function invalid(array $errors): array
     {
         return ['ok' => false, 'code' => 'invalid', 'errors' => $errors, 'message' => '', 'id' => null];

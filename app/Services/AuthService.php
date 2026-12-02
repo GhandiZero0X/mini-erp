@@ -56,6 +56,13 @@ class AuthService
             return $this->fail($msg['invalid']);
         }
 
+        // Masa berlaku akun sudah habis
+        if ($user['is_expired']) {
+            $this->burnTime($password);
+
+            return $this->fail($msg['expired']);
+        }
+
         if (! password_verify($password, $user['password_hash'])) {
             $result = $this->users->registerFailure($user['id'], $this->cfg->maxLoginAttempts, $this->cfg->lockMinutes);
 

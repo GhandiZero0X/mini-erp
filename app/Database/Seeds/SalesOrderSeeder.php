@@ -2,6 +2,7 @@
 
 namespace App\Database\Seeds;
 
+use App\Libraries\MasterLogger;
 use CodeIgniter\Database\Seeder;
 use RuntimeException;
 
@@ -76,7 +77,8 @@ class SalesOrderSeeder extends Seeder
             ],
         ];
 
-        $sales = $this->userId('sales');
+        $sales  = $this->userId('sales');
+        $logger = new MasterLogger($this->db);
 
         foreach ($orders as $o) {
             if ($this->db->table('sales_orders')->where('so_number', $o['number'])->countAllResults() > 0) {
@@ -85,26 +87,38 @@ class SalesOrderSeeder extends Seeder
 
             $this->db->transStart();
 
-            $total = 0;
-            foreach ($o['items'] as [, $qty, $price]) {
-                $total += $qty * $price;
+            $total    = 0;
+            $itemsLog = [];
+            foreach ($o['items'] as [$code, $qty, $price]) {
+                $subtotal   = $qty * $price;
+                $total     += $subtotal;
+                $productId  = $this->productId($code);
+                $itemsLog[] = [
+                    'product_id' => $productId,
+                    'quantity'   => (int) $qty,
+                    'unit_price' => number_format((float) $price, 2, '.', ''),
+                    'subtotal'   => number_format((float) $subtotal, 2, '.', ''),
+                ];
             }
 
-            $cancelled = $o['status'] === 'Dibatalkan';
+            $cancelled   = $o['status'] === 'Dibatalkan';
+            $customerId  = $this->customerId($o['customer']);
+            $createdAt   = $o['date'] . ' 09:00:00+07';
+            $cancelledAt = $cancelled ? $o['cancelled_date'] . ' 10:00:00+07' : null;
 
             $this->db->table('sales_orders')->insert([
                 'so_number'     => $o['number'],
                 'so_date'       => $o['date'],
-                'customer_id'   => $this->customerId($o['customer']),
+                'customer_id'   => $customerId,
                 'status'        => $o['status'],
                 'total_amount'  => $total,
                 'created_by'    => $sales,
-                'created_at'    => $o['date'] . ' 09:00:00+07',
+                'created_at'    => $createdAt,
                 'cancelled_by'  => $cancelled ? $sales : null,
-                'cancelled_at'  => $cancelled ? $o['cancelled_date'] . ' 10:00:00+07' : null,
+                'cancelled_at'  => $cancelledAt,
                 'cancel_reason' => $o['cancel_reason'] ?? null,
             ]);
-            $soId = $this->db->insertID();
+            $soId = (int) $this->db->insertID();
 
             foreach ($o['items'] as [$code, $qty, $price]) {
                 $this->db->table('sales_order_items')->insert([
@@ -114,6 +128,39 @@ class SalesOrderSeeder extends Seeder
                     'unit_price'     => $price,
                     'subtotal'       => $qty * $price,
                 ]);
+            }
+
+            $logger->log(
+                'sales_order',
+                $soId,
+                $o['number'],
+                MasterLogger::CREATE,
+                null,
+                [
+                    'so_number'    => $o['number'],
+                    'so_date'      => $o['date'],
+                    'customer_id'  => $customerId,
+                    'status'       => 'Open',
+                    'total_amount' => number_format((float) $total, 2, '.', ''),
+                    'items'        => $itemsLog,
+                ],
+                $sales,
+                'seeder',
+                $createdAt
+            );
+
+            if ($cancelled) {
+                $logger->log(
+                    'sales_order',
+                    $soId,
+                    $o['number'],
+                    MasterLogger::UPDATE,
+                    ['status' => 'Open', 'cancelled_by' => null, 'cancel_reason' => null],
+                    ['status' => 'Dibatalkan', 'cancelled_by' => $sales, 'cancel_reason' => $o['cancel_reason'] ?? null],
+                    $sales,
+                    'seeder',
+                    $cancelledAt
+                );
             }
 
             $this->db->transComplete();

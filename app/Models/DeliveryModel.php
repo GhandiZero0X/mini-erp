@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Exceptions\InsufficientStockException;
+use App\Libraries\MasterLogger;
 use App\Services\DocumentNumberService;
 use App\Services\StockService;
 use CodeIgniter\Database\Exceptions\DatabaseException;
@@ -15,6 +16,13 @@ class DeliveryModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = false;
+
+    private ?MasterLogger $logger = null;
+
+    private function logger(): MasterLogger
+    {
+        return $this->logger ??= new MasterLogger($this->db);
+    }
 
     public function listPage(string $search = '', int $perPage = 10): array
     {
@@ -61,7 +69,9 @@ class DeliveryModel extends Model
             ->join('users xu', 'xu.id = d.cancelled_by', 'left')
             ->where('d.id', $id)
             ->get()->getRowArray();
-        if (! $row) { return null; }
+        if (! $row) {
+            return null;
+        }
         $row['id']             = (int) $row['id'];
         $row['sales_order_id'] = (int) $row['sales_order_id'];
         return $row;
@@ -87,14 +97,6 @@ class DeliveryModel extends Model
         return $rows;
     }
 
-    /**
-     * Catat Delivery dari SO Open. Kunci SO, hitung ulang sisa, insert header+item,
-     * kurangi stok via StockService (yang mencatat stock_movement 'keluar' & mengunci saldo).
-     * Bila stok tidak cukup → InsufficientStockException → rollback penuh (BR-06, BR-07, BR-08).
-     *
-     * @param array<int,int> $qtyByItem id item SO => kuantitas dikirim
-     * @return array{status:string, id?:int, delivery_number?:string, product?:string, stock?:int, needed?:int, remaining?:array}
-     */
     public function createFromSo(
         int $soId,
         string $date,
@@ -109,17 +111,20 @@ class DeliveryModel extends Model
         $this->db->transBegin();
 
         try {
-            $so = $this->run('SELECT status FROM sales_orders WHERE id = ? FOR UPDATE', [$soId])->getRowArray();
-            if (! $so) { $this->db->transRollback(); return ['status' => 'not_found']; }
-            if ($so['status'] !== Documents::SO_OPEN) { $this->db->transRollback(); return ['status' => 'so_not_shippable']; }
+            $so = $this->run('SELECT so_number, status FROM sales_orders WHERE id = ? FOR UPDATE', [$soId])->getRowArray();
+            if (! $so) {
+                $this->db->transRollback();
+                return ['status' => 'not_found'];
+            }
+            if ($so['status'] !== Documents::SO_OPEN) {
+                $this->db->transRollback();
+                return ['status' => 'so_not_shippable'];
+            }
 
-            // Tentukan status (Aktif atau Terjadwal) berdasarkan tanggal
-            $status = ($date > date('Y-m-d')) ? Documents::DL_SCHEDULED : Documents::DL_ACTIVE;
-            
-            // Pengecekan delivered harus menghitung Aktif DAN Terjadwal
+            $status         = ($date > date('Y-m-d')) ? Documents::DL_SCHEDULED : Documents::DL_ACTIVE;
             $activeStatuses = "'" . Documents::DL_ACTIVE . "', '" . Documents::DL_SCHEDULED . "'";
 
-            $items  = $this->run(
+            $items = $this->run(
                 "SELECT soi.id, soi.product_id, p.name AS product_name, soi.quantity,
                         COALESCE((SELECT SUM(di.quantity_delivered)
                                   FROM delivery_items di
@@ -135,21 +140,26 @@ class DeliveryModel extends Model
             $remaining = [];
             $totalLeft = 0;
             foreach ($items as $it) {
-                $left = max(0, (int) $it['quantity'] - (int) $it['delivered']);
+                $left                       = max(0, (int) $it['quantity'] - (int) $it['delivered']);
                 $remaining[(int) $it['id']] = $left;
-                $totalLeft += $left;
+                $totalLeft                 += $left;
             }
-            if ($totalLeft === 0) { $this->db->transRollback(); return ['status' => 'so_not_shippable']; }
+            if ($totalLeft === 0) {
+                $this->db->transRollback();
+                return ['status' => 'so_not_shippable'];
+            }
 
-            $lines   = [];
-            $exceeds = false;
+            $lines            = [];
+            $exceeds          = false;
             $isFullyDelivered = true;
 
             foreach ($items as $it) {
                 $itemId = (int) $it['id'];
                 $qty    = (int) ($qtyByItem[$itemId] ?? 0);
-                
-                if ($qty > $remaining[$itemId]) { $exceeds = true; }
+
+                if ($qty > $remaining[$itemId]) {
+                    $exceeds = true;
+                }
                 if ($qty > 0) {
                     $lines[] = [
                         'item_id'      => $itemId,
@@ -163,8 +173,14 @@ class DeliveryModel extends Model
                     $isFullyDelivered = false;
                 }
             }
-            if ($exceeds) { $this->db->transRollback(); return ['status' => 'exceeds', 'remaining' => $remaining]; }
-            if ($lines === []) { $this->db->transRollback(); return ['status' => 'nothing']; }
+            if ($exceeds) {
+                $this->db->transRollback();
+                return ['status' => 'exceeds', 'remaining' => $remaining];
+            }
+            if ($lines === []) {
+                $this->db->transRollback();
+                return ['status' => 'nothing'];
+            }
 
             $number = $numbers->next('delivery', $date);
             $row    = $this->run(
@@ -179,15 +195,48 @@ class DeliveryModel extends Model
                     'INSERT INTO delivery_items (delivery_id, sales_order_item_id, quantity_delivered) VALUES (?, ?, ?)',
                     [$deliveryId, $l['item_id'], $l['qty']]
                 );
-                // Stok fisik langsung dipotong untuk Aktif maupun Terjadwal
                 $stock->decrease(
-                    $l['product_id'], $l['qty'], 'DELIVERY', $deliveryId, $number,
-                    'Pengiriman barang ' . $number, $userId
+                    $l['product_id'],
+                    $l['qty'],
+                    'DELIVERY',
+                    $deliveryId,
+                    $number,
+                    'Pengiriman barang ' . $number,
+                    $userId
                 );
             }
 
+            $this->logger()->log(
+                'delivery',
+                $deliveryId,
+                $number,
+                MasterLogger::CREATE,
+                null,
+                [
+                    'delivery_number' => $number,
+                    'sales_order_id'  => $soId,
+                    'delivery_date'   => $date,
+                    'status'          => $status,
+                    'items'           => array_map(static fn (array $l): array => [
+                        'product_id'         => $l['product_id'],
+                        'quantity_delivered' => $l['qty'],
+                    ], $lines),
+                ],
+                $userId
+            );
+
             if ($isFullyDelivered) {
                 $this->run('UPDATE sales_orders SET status = ?, updated_at = now() WHERE id = ?', [Documents::SO_CLOSED, $soId]);
+
+                $this->logger()->log(
+                    'sales_order',
+                    $soId,
+                    (string) $so['so_number'],
+                    MasterLogger::UPDATE,
+                    ['status' => $so['status']],
+                    ['status' => Documents::SO_CLOSED],
+                    $userId
+                );
             }
 
             $this->db->transCommit();
@@ -197,7 +246,10 @@ class DeliveryModel extends Model
             $name = null;
             if (isset($lines)) {
                 foreach ($lines as $l) {
-                    if ($l['product_id'] === $e->productId) { $name = $l['product_name']; break; }
+                    if ($l['product_id'] === $e->productId) {
+                        $name = $l['product_name'];
+                        break;
+                    }
                 }
             }
             return [
@@ -213,42 +265,65 @@ class DeliveryModel extends Model
     }
 
     /**
-     * Aktifkan DO Terjadwal (Terjadwal -> Aktif)
+     * Aktifkan DO Terjadwal (Terjadwal -> Aktif).
      * Stok TIDAK dikurangi lagi karena sudah dipotong saat pembuatan DO.
      */
-    public function activate(int $id): string
+    public function activate(int $id, int $userId): string
     {
-        $row = $this->db->table('deliveries')->where('id', $id)->get()->getRowArray();
-        if (! $row) return 'not_found';
-        if ($row['status'] !== Documents::DL_SCHEDULED) return 'not_scheduled';
+        $this->db->transBegin();
+        try {
+            $row = $this->run('SELECT delivery_number, status FROM deliveries WHERE id = ? FOR UPDATE', [$id])->getRowArray();
+            if (! $row) {
+                $this->db->transRollback();
+                return 'not_found';
+            }
+            if ($row['status'] !== Documents::DL_SCHEDULED) {
+                $this->db->transRollback();
+                return 'not_scheduled';
+            }
 
-        $this->db->table('deliveries')->where('id', $id)->update([
-            'status' => Documents::DL_ACTIVE,
-            'updated_at' => date('Y-m-d H:i:s')
-        ]);
+            $this->run(
+                'UPDATE deliveries SET status = ?, updated_at = now() WHERE id = ?',
+                [Documents::DL_ACTIVE, $id]
+            );
 
-        return 'ok';
+            $this->logger()->log(
+                'delivery',
+                $id,
+                (string) $row['delivery_number'],
+                MasterLogger::UPDATE,
+                ['status' => $row['status']],
+                ['status' => Documents::DL_ACTIVE],
+                $userId
+            );
+
+            $this->db->transCommit();
+            return 'ok';
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
     }
 
     public function cancel(int $id, int $userId, string $reason): array
     {
         $this->db->transBegin();
         try {
-            // 1. Ambil data DO beserta sales_order_id
             $dl = $this->run(
-                'SELECT status, delivery_number, sales_order_id FROM deliveries WHERE id = ? FOR UPDATE',
+                'SELECT status, delivery_number, sales_order_id, cancelled_by, cancel_reason FROM deliveries WHERE id = ? FOR UPDATE',
                 [$id]
             )->getRowArray();
-            
-            if (! $dl) { $this->db->transRollback(); return ['status' => 'not_found']; }
-            
-            // 2. Izinkan pembatalan untuk Aktif DAN Terjadwal
-            if (!in_array($dl['status'], [Documents::DL_ACTIVE, Documents::DL_SCHEDULED], true)) { 
-                $this->db->transRollback(); 
-                return ['status' => 'not_active']; 
+
+            if (! $dl) {
+                $this->db->transRollback();
+                return ['status' => 'not_found'];
             }
 
-            // 3. Ambil item untuk mengembalikan stok
+            if (! in_array($dl['status'], [Documents::DL_ACTIVE, Documents::DL_SCHEDULED], true)) {
+                $this->db->transRollback();
+                return ['status' => 'not_active'];
+            }
+
             $items = $this->run(
                 'SELECT soi.product_id, di.quantity_delivered
                  FROM delivery_items di
@@ -258,7 +333,6 @@ class DeliveryModel extends Model
                 [$id]
             )->getResultArray();
 
-            // 4. Ubah status Delivery menjadi Dibatalkan
             $this->run(
                 'UPDATE deliveries
                  SET status = ?, cancelled_by = ?, cancelled_at = now(), cancel_reason = ?, updated_at = now()
@@ -266,13 +340,46 @@ class DeliveryModel extends Model
                 [Documents::DL_CANCELLED, $userId, $reason, $id]
             );
 
-            // 5. KEMBALIKAN STATUS SO MENJADI OPEN
-            $this->run(
-                'UPDATE sales_orders SET status = ?, updated_at = now() WHERE id = ?', 
-                [Documents::SO_OPEN, $dl['sales_order_id']]
+            $this->logger()->log(
+                'delivery',
+                $id,
+                (string) $dl['delivery_number'],
+                MasterLogger::UPDATE,
+                [
+                    'status'        => $dl['status'],
+                    'cancelled_by'  => $dl['cancelled_by'],
+                    'cancel_reason' => $dl['cancel_reason'],
+                ],
+                [
+                    'status'        => Documents::DL_CANCELLED,
+                    'cancelled_by'  => $userId,
+                    'cancel_reason' => $reason,
+                ],
+                $userId
             );
 
-            // 6. Kembalikan stok produk (karena saat dibuat, stok sudah dikurangi baik Aktif maupun Terjadwal)
+            // Kembalikan status SO ke Open bila sebelumnya sudah Selesai
+            $so = $this->run(
+                'SELECT so_number, status FROM sales_orders WHERE id = ? FOR UPDATE',
+                [$dl['sales_order_id']]
+            )->getRowArray();
+            if ($so && $so['status'] === Documents::SO_CLOSED) {
+                $this->run(
+                    'UPDATE sales_orders SET status = ?, updated_at = now() WHERE id = ?',
+                    [Documents::SO_OPEN, $dl['sales_order_id']]
+                );
+
+                $this->logger()->log(
+                    'sales_order',
+                    (int) $dl['sales_order_id'],
+                    (string) $so['so_number'],
+                    MasterLogger::UPDATE,
+                    ['status' => $so['status']],
+                    ['status' => Documents::SO_OPEN],
+                    $userId
+                );
+            }
+
             $stock = new StockService();
             foreach ($items as $it) {
                 $stock->increase(
@@ -288,7 +395,6 @@ class DeliveryModel extends Model
 
             $this->db->transCommit();
             return ['status' => 'ok'];
-            
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;

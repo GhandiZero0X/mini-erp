@@ -6,21 +6,23 @@ use CodeIgniter\Model;
 
 /**
  * Akses data akun. Semua query memakai Query Builder (NFR-02).
- * Waktu penguncian dihitung oleh PostgreSQL (now()) agar tidak terpengaruh zona waktu PHP.
+ * Waktu penguncian & masa berlaku dihitung oleh PostgreSQL (now() / CURRENT_DATE) agar konsisten.
  */
 class UserModel extends Model
 {
     protected $table         = 'users';
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
-    protected $useTimestamps = false; // created_at/updated_at diisi default DB dan di-set manual saat update
+    protected $useTimestamps = false;
     protected $allowedFields = [
-        'full_name', 'username', 'password_hash', 'role_id', 'is_active',
+        'full_name', 'username', 'password_hash', 'role_id', 'is_active', 'expires_at',
         'failed_login_count', 'locked_until', 'last_login_at',
     ];
 
     /** Kolom bersama untuk query login & pemeriksaan sesi. */
     private const COLUMNS = 'u.id, u.username, u.full_name, u.password_hash, u.is_active,
+        u.expires_at,
+        (u.expires_at IS NOT NULL AND u.expires_at < CURRENT_DATE) AS is_expired,
         u.failed_login_count, u.locked_until,
         (u.locked_until IS NOT NULL AND u.locked_until > now()) AS is_locked,
         r.code AS role_code, r.name AS role_name';
@@ -37,7 +39,7 @@ class UserModel extends Model
         return $row ? $this->normalize($row) : null;
     }
 
-    /** Akun aktif berdasarkan id (dipakai filter di setiap request). Null bila nonaktif/tidak ada. */
+    /** Akun aktif & belum kedaluwarsa berdasarkan id (dipakai filter di setiap request). */
     public function findActiveById(int $id): ?array
     {
         $row = $this->db->table('users u')
@@ -51,7 +53,7 @@ class UserModel extends Model
         }
         $row = $this->normalize($row);
 
-        return $row['is_active'] ? $row : null;
+        return ($row['is_active'] && ! $row['is_expired']) ? $row : null;
     }
 
     /**
@@ -75,7 +77,7 @@ class UserModel extends Model
 
         $locked = $count >= $max;
         if ($locked) {
-            $minutes = max(1, $lockMinutes); // int, aman dipakai pada ekspresi SQL mentah
+            $minutes = max(1, $lockMinutes);
             $this->db->table('users')
                 ->set('locked_until', "now() + ({$minutes} * interval '1 minute')", false)
                 ->where('id', $id)
@@ -123,11 +125,13 @@ class UserModel extends Model
     // UC-21 Kelola Akun Pengguna
     // ------------------------------------------------------------------
 
-    /** Daftar akun + peran + status, berhalaman 10 baris (NFR-11). Pager ada di $this->pager. */
+    /** Daftar akun + peran + status + masa berlaku, berhalaman 10 baris (NFR-11). */
     public function listPage(int $perPage = 10): array
     {
         $rows = $this->select(
-            'users.id, users.full_name, users.username, users.is_active, users.failed_login_count,
+            'users.id, users.full_name, users.username, users.is_active, users.expires_at,
+             (users.expires_at IS NOT NULL AND users.expires_at < CURRENT_DATE) AS is_expired,
+             users.failed_login_count,
              (users.locked_until IS NOT NULL AND users.locked_until > now()) AS is_locked,
              r.name AS role_name, r.code AS role_code',
             false
@@ -158,7 +162,7 @@ class UserModel extends Model
         return $row;
     }
 
-    /** Cek username tanpa membedakan huruf besar/kecil, agar "Admin" dan "admin" tidak dianggap berbeda. */
+    /** Cek username tanpa membedakan huruf besar/kecil. */
     public function usernameExists(string $username): bool
     {
         $row = $this->db->query('SELECT 1 FROM users WHERE lower(username) = lower(?) LIMIT 1', [$username])->getRowArray();
@@ -166,8 +170,8 @@ class UserModel extends Model
         return ! empty($row);
     }
 
-    /** Akun baru selalu berstatus aktif dengan password ter-hash. */
-    public function insertUser(string $fullName, string $username, string $passwordHash, int $roleId): bool
+    /** Akun baru selalu berstatus aktif dengan password ter-hash dan opsional masa berlaku. */
+    public function insertUser(string $fullName, string $username, string $passwordHash, int $roleId, ?string $expiresAt = null): bool
     {
         return (bool) $this->db->table('users')->insert([
             'full_name'     => $fullName,
@@ -175,17 +179,16 @@ class UserModel extends Model
             'password_hash' => $passwordHash,
             'role_id'       => $roleId,
             'is_active'     => true,
+            'expires_at'    => $expiresAt,
         ]);
     }
 
     /**
-     * Ubah nama & peran dengan pengaman VR-37 (admin aktif terakhir tidak boleh diturunkan perannya).
-     * Baris Admin aktif dikunci (FOR UPDATE) selama transaksi agar dua Admin yang bekerja
-     * bersamaan tidak bisa sama-sama lolos pemeriksaan.
+     * Ubah nama, peran, & masa berlaku dengan pengaman VR-37.
      *
      * @return string 'ok' | 'not_found' | 'blocked' | 'failed'
      */
-    public function updateWithAdminGuard(int $id, string $fullName, int $roleId, ?string $newRoleCode): string
+    public function updateWithAdminGuard(int $id, string $fullName, int $roleId, ?string $newRoleCode, ?string $expiresAt = null): string
     {
         $this->db->transStart();
 
@@ -205,9 +208,13 @@ class UserModel extends Model
             return 'blocked';
         }
 
+        // Akun Admin selalu permanen (tidak boleh memiliki tanggal kedaluwarsa)
+        $finalExpires = ($target['role_code'] === 'admin' || $newRoleCode === 'admin') ? null : $expiresAt;
+
         $this->db->table('users')
             ->set('full_name', $fullName)
             ->set('role_id', $roleId)
+            ->set('expires_at', $finalExpires)
             ->set('updated_at', 'now()', false)
             ->where('id', $id)
             ->update();
@@ -218,8 +225,7 @@ class UserModel extends Model
     }
 
     /**
-     * Balik status aktif/nonaktif dengan pengaman VR-37:
-     * Admin tidak boleh menonaktifkan akunnya sendiri dan minimal satu Admin aktif harus tersisa.
+     * Balik status aktif/nonaktif dengan pengaman VR-37.
      *
      * @return array{status:string, active:bool} status: 'ok' | 'not_found' | 'blocked' | 'failed'
      */
@@ -238,7 +244,7 @@ class UserModel extends Model
 
         $newActive = ! $target['is_active'];
 
-        if (! $newActive) { // menonaktifkan
+        if (! $newActive) {
             $isLastAdmin = $target['role_code'] === 'admin' && count($admins) <= 1;
             if ($id === $actorId || $isLastAdmin) {
                 $this->db->transComplete();
@@ -269,16 +275,13 @@ class UserModel extends Model
         return array_map(static fn ($r) => (int) $r['id'], $rows);
     }
 
-    /**
-     * PostgreSQL via driver CI4 mengembalikan boolean sebagai 't'/'f' (string),
-     * dan string 'f' itu bernilai TRUE di PHP. Ubah ke bool sungguhan.
-     */
     private function normalize(array $row): array
     {
         $row['id']                 = (int) $row['id'];
         $row['failed_login_count'] = (int) $row['failed_login_count'];
         $row['is_active']          = self::toBool($row['is_active']);
         $row['is_locked']          = self::toBool($row['is_locked']);
+        $row['is_expired']         = self::toBool($row['is_expired'] ?? false);
 
         return $row;
     }

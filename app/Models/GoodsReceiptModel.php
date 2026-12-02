@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Exceptions\InsufficientStockException;
+use App\Libraries\MasterLogger;
 use App\Services\DocumentNumberService;
 use App\Services\StockService;
 use CodeIgniter\Database\Exceptions\DatabaseException;
@@ -19,6 +20,13 @@ class GoodsReceiptModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = false;
+
+    private ?MasterLogger $logger = null;
+
+    private function logger(): MasterLogger
+    {
+        return $this->logger ??= new MasterLogger($this->db);
+    }
 
     /** Daftar GR + PO + supplier + total kuantitas, 10 baris per halaman, terbaru di atas. Pager di $this->pager. */
     public function listPage(string $search = '', int $perPage = 10): array
@@ -210,6 +218,25 @@ class GoodsReceiptModel extends Model
                 $stock->increase($l['product_id'], $l['qty'], 'GOODS_RECEIPT', $grId, $number, 'Penerimaan barang ' . $number, $userId);
             }
 
+            $this->logger()->log(
+                'goods_receipt',
+                $grId,
+                $number,
+                MasterLogger::CREATE,
+                null,
+                [
+                    'gr_number'         => $number,
+                    'purchase_order_id' => $poId,
+                    'receipt_date'      => $date,
+                    'status'            => Documents::GR_ACTIVE,
+                    'items'             => array_map(static fn (array $l): array => [
+                        'product_id'        => $l['product_id'],
+                        'quantity_received' => $l['qty'],
+                    ], $lines),
+                ],
+                $userId
+            );
+
             $this->db->transCommit();
 
             return ['status' => 'ok', 'id' => $grId, 'gr_number' => $number];
@@ -235,7 +262,7 @@ class GoodsReceiptModel extends Model
 
         try {
             $gr = $this->run(
-                'SELECT status, gr_number FROM goods_receipts WHERE id = ? FOR UPDATE',
+                'SELECT status, gr_number, cancelled_by, cancel_reason FROM goods_receipts WHERE id = ? FOR UPDATE',
                 [$id]
             )->getRowArray();
             if (! $gr) {
@@ -281,6 +308,24 @@ class GoodsReceiptModel extends Model
                     $userId
                 );
             }
+
+            $this->logger()->log(
+                'goods_receipt',
+                $id,
+                (string) $gr['gr_number'],
+                MasterLogger::UPDATE,
+                [
+                    'status'        => $gr['status'],
+                    'cancelled_by'  => $gr['cancelled_by'],
+                    'cancel_reason' => $gr['cancel_reason'],
+                ],
+                [
+                    'status'        => Documents::GR_CANCELLED,
+                    'cancelled_by'  => $userId,
+                    'cancel_reason' => $reason,
+                ],
+                $userId
+            );
 
             $this->db->transCommit();
             return ['status' => 'ok'];
