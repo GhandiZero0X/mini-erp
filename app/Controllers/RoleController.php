@@ -46,7 +46,6 @@ class RoleController extends BaseController
         return redirect()->to(site_url('roles'));
     }
 
-    // ---------------------------------------------------------------- DAFTAR
     public function index()
     {
         if ($deny = $this->guard()) {
@@ -66,7 +65,6 @@ class RoleController extends BaseController
         ]);
     }
 
-    // ----------------------------------------------------------------- FORM
     public function new()
     {
         if ($deny = $this->guard()) {
@@ -101,16 +99,17 @@ class RoleController extends BaseController
         ]);
     }
 
-    // --------------------------------------------------------------- TAMBAH
     public function create()
     {
         if ($deny = $this->guard()) {
             return $deny;
         }
 
+        $desc  = trim((string) $this->request->getPost('description'));
         $input = [
-            'code' => strtolower(trim((string) $this->request->getPost('code'))),
-            'name' => trim((string) $this->request->getPost('name')),
+            'code'        => strtolower(trim((string) $this->request->getPost('code'))),
+            'name'        => trim((string) $this->request->getPost('name')),
+            'description' => $desc !== '' ? $desc : null,
         ];
 
         $errors = $this->validateInput($input, null);
@@ -148,10 +147,9 @@ class RoleController extends BaseController
         }
 
         return redirect()->to(site_url("roles/{$id}/permissions"))
-            ->with('success', "Role \"{$input['name']}\" berhasil dibuat. Silakan centang modul yang diizinkan untuk role ini.");
+            ->with('success', "Role \"{$input['name']}\" berhasil dibuat. Silakan centang modul dan widget dashboard yang diizinkan.");
     }
 
-    // ----------------------------------------------------------------- UBAH
     public function update(int $id)
     {
         if ($deny = $this->guard()) {
@@ -163,25 +161,37 @@ class RoleController extends BaseController
             return $this->toIndex()->with('error', 'Role tidak ditemukan.');
         }
 
-        $input = ['name' => trim((string) $this->request->getPost('name'))];
+        $desc  = trim((string) $this->request->getPost('description'));
+        $input = [
+            'name'        => trim((string) $this->request->getPost('name')),
+            'description' => $desc !== '' ? $desc : null,
+        ];
 
         $errors = $this->validateInput($input, $role);
         if ($errors !== []) {
             return redirect()->to(site_url("roles/{$id}/edit"))->with('errors', $errors)->with('old', $input);
         }
 
-        if ($input['name'] === $role['name']) {
+        if ($input['name'] === $role['name'] && $input['description'] === ($role['description'] ?? null)) {
             return $this->toIndex()->with('success', 'Tidak ada perubahan data.');
         }
 
-        $old = ['code' => $role['code'], 'name' => $role['name']];
-        $new = ['code' => $role['code'], 'name' => $input['name']];
+        $old = [
+            'code'        => $role['code'],
+            'name'        => $role['name'],
+            'description' => $role['description'] ?? null,
+        ];
+        $new = [
+            'code'        => $role['code'],
+            'name'        => $input['name'],
+            'description' => $input['description'],
+        ];
 
         $db = db_connect();
         $db->transBegin();
 
         try {
-            if ($this->roles->update($id, ['name' => $input['name']]) === false) {
+            if ($this->roles->update($id, $input) === false) {
                 throw new RuntimeException('Update role gagal.');
             }
 
@@ -208,7 +218,6 @@ class RoleController extends BaseController
         return $this->toIndex()->with('success', "Role \"{$input['name']}\" berhasil diperbarui.");
     }
 
-    // ---------------------------------------------------------------- HAPUS
     public function delete(int $id)
     {
         if ($deny = $this->guard()) {
@@ -248,6 +257,7 @@ class RoleController extends BaseController
                 [
                     'code'        => $role['code'],
                     'name'        => $role['name'],
+                    'description' => $role['description'] ?? null,
                     'permissions' => $oldPerms,
                 ],
                 null,
@@ -266,8 +276,6 @@ class RoleController extends BaseController
         return $this->toIndex()->with('success', "Role \"{$role['name']}\" berhasil dihapus.");
     }
 
-    // ------------------------------------------------------------ HAK AKSES
-    /** GET /roles/{id}/permissions */
     public function permissions(int $id)
     {
         if ($deny = $this->guard()) {
@@ -288,7 +296,6 @@ class RoleController extends BaseController
         ]);
     }
 
-    /** POST /roles/{id}/permissions */
     public function savePermissions(int $id)
     {
         if ($deny = $this->guard()) {
@@ -366,19 +373,22 @@ class RoleController extends BaseController
         return $this->toIndex()->with('success', "Hak akses role \"{$role['name']}\" berhasil diperbarui.");
     }
 
-    // ------------------------------------------------------------- VALIDASI
     private function validateInput(array $input, ?array $existing): array
     {
         $isCreate = $existing === null;
 
         $rules = [
-            'name' => 'required|min_length[3]|max_length[50]',
+            'name'        => 'required|min_length[3]|max_length[50]',
+            'description' => 'permit_empty|max_length[255]',
         ];
         $messages = [
             'name' => [
                 'required'   => 'Nama role wajib diisi.',
                 'min_length' => 'Nama role minimal 3 karakter.',
                 'max_length' => 'Nama role maksimal 50 karakter.',
+            ],
+            'description' => [
+                'max_length' => 'Deskripsi maksimal 255 karakter.',
             ],
         ];
 
@@ -388,7 +398,7 @@ class RoleController extends BaseController
                 'required'    => 'Kode role wajib diisi.',
                 'min_length'  => 'Kode role minimal 2 karakter.',
                 'max_length'  => 'Kode role maksimal 30 karakter.',
-                'regex_match' => 'Kode hanya boleh huruf kecil, angka, dan underscore, serta diawali huruf (contoh: staf_audit).',
+                'regex_match' => 'Kode hanya boleh huruf kecil, angka, dan underscore, serta diawali huruf (contoh: manajer_sales).',
             ];
         }
 

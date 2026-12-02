@@ -9,7 +9,7 @@ class RoleModel extends Model
     protected $table         = 'roles';
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
-    protected $allowedFields = ['code', 'name'];
+    protected $allowedFields = ['code', 'name', 'description'];
     protected $useTimestamps = false;
 
     public const PROTECTED_CODES = ['admin', 'purchasing', 'gudang', 'sales', 'manajer'];
@@ -19,7 +19,6 @@ class RoleModel extends Model
         return in_array($code, self::PROTECTED_CODES, true);
     }
 
-    /** Semua peran untuk pilihan pada form Pengguna (VR-36). */
     public function all(): array
     {
         return $this->db->table('roles')->select('id, code, name')->orderBy('id')->get()->getResultArray();
@@ -39,18 +38,17 @@ class RoleModel extends Model
         return $row['code'] ?? null;
     }
 
-    /** Query daftar role + jumlah pengguna + jumlah hak akses modul aktif. */
     public function listWithUserCount(?string $search = null): static
     {
         $this->select(
-            'roles.id, roles.code, roles.name,
+            'roles.id, roles.code, roles.name, roles.description,
              COUNT(DISTINCT users.id) AS user_count,
              COUNT(DISTINCT role_permissions.id) AS perm_count',
             false
         )
             ->join('users', 'users.role_id = roles.id', 'left')
             ->join('role_permissions', 'role_permissions.role_id = roles.id', 'left')
-            ->groupBy('roles.id, roles.code, roles.name')
+            ->groupBy('roles.id, roles.code, roles.name, roles.description')
             ->orderBy('roles.id', 'ASC');
 
         if ($search !== null && $search !== '') {
@@ -82,7 +80,6 @@ class RoleModel extends Model
         return (int) $this->db->table('users')->where('role_id', $roleId)->countAllResults();
     }
 
-    /** Ambil map hak akses milik satu role: ['feature_key' => 'R'|'W', ...] */
     public function getPermissions(int $roleId): array
     {
         $rows = $this->db->table('role_permissions')
@@ -100,7 +97,6 @@ class RoleModel extends Model
         return $map;
     }
 
-    /** Simpan ulang seluruh hak akses untuk satu role. */
     public function syncPermissions(int $roleId, array $permissions): void
     {
         $this->db->table('role_permissions')->where('role_id', $roleId)->delete();

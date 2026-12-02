@@ -10,19 +10,12 @@ use Throwable;
  */
 class Auth extends BaseConfig
 {
-    /** NFR-17: maksimal percobaan login gagal berturut-turut. */
     public int $maxLoginAttempts = 5;
+    public int $lockMinutes      = 15;
+    public int $sessionTimeout   = 1800;
 
-    /** NFR-17: lama penguncian akun (menit). */
-    public int $lockMinutes = 15;
-
-    /** NFR-16: sesi berakhir setelah tidak aktif (detik) = 30 menit. */
-    public int $sessionTimeout = 1800;
-
-    /** Cache hak akses dari DB selama satu siklus request. */
     private ?array $resolvedPermissions = null;
 
-    /** Pesan standar (Bab 6 SRS + pesan UC-02). */
     public array $messages = [
         'required'  => 'Username dan password wajib diisi.',
         'invalid'   => 'Username atau password salah.',
@@ -32,7 +25,6 @@ class Auth extends BaseConfig
         'timeout'   => 'Sesi Anda telah berakhir karena tidak aktif. Silakan login kembali.',
     ];
 
-    /** Pesan UC-21 Kelola Akun Pengguna (VR-33 s.d. VR-37). */
     public array $userMessages = [
         'name_required'     => 'Nama lengkap wajib diisi.',
         'name_max'          => 'Nama lengkap maksimal 100 karakter.',
@@ -55,10 +47,10 @@ class Auth extends BaseConfig
     ];
 
     /**
-     * Matriks hak akses bawaan (digunakan oleh RoleSeeder saat seeder dijalankan
-     * dan sebagai fallback bila tabel role_permissions belum tersedia).
+     * Matriks hak akses modul & widget dashboard bawaan (untuk seeder & fallback).
      */
     public array $permissions = [
+        // --- Hak Akses Modul ---
         'master_data'     => ['admin' => 'W', 'purchasing' => 'R', 'sales' => 'R'],
         'users'           => ['admin' => 'W'],
         'units'           => ['admin' => 'W'],
@@ -79,10 +71,39 @@ class Auth extends BaseConfig
         'report_stock'    => ['admin' => 'R', 'gudang' => 'R', 'sales' => 'R', 'manajer' => 'R'],
         'report_top'      => ['admin' => 'R', 'manajer' => 'R'],
         'master_log'      => ['admin' => 'R'],
+
+        // --- Widget Dashboard (Beranda) ---
+        'dash_kpi_sales'     => ['admin' => 'R', 'sales' => 'R', 'manajer' => 'R'],
+        'dash_kpi_purchase'  => ['admin' => 'R', 'purchasing' => 'R', 'manajer' => 'R'],
+        'dash_kpi_products'  => ['admin' => 'R', 'manajer' => 'R'],
+        'dash_kpi_customers' => ['admin' => 'R', 'sales' => 'R', 'manajer' => 'R'],
+        'dash_kpi_suppliers' => ['purchasing' => 'R'],
+        'dash_kpi_users'     => ['admin' => 'R'],
+        'dash_locked_users'  => ['admin' => 'R'],
+        'dash_top_products'  => ['admin' => 'R', 'manajer' => 'R'],
+
+        'dash_approve'       => ['manajer' => 'R'],
+        'dash_rep_purchase'  => ['purchasing' => 'R', 'manajer' => 'R'],
+        'dash_rep_sales'     => ['sales' => 'R', 'manajer' => 'R'],
+        'dash_rep_stock'     => ['manajer' => 'R'],
+
+        'dash_pu_draft'      => ['purchasing' => 'R'],
+        'dash_pu_receipt'    => ['purchasing' => 'R'],
+        'dash_pu_stock'      => ['purchasing' => 'R'],
+        'dash_pu_supplier'   => ['purchasing' => 'R'],
+
+        'dash_sl_delivery'   => ['sales' => 'R'],
+        'dash_sl_stock'      => ['sales' => 'R'],
+        'dash_sl_customer'   => ['sales' => 'R'],
+
+        'dash_wh_receipt'    => ['gudang' => 'R'],
+        'dash_wh_delivery'   => ['gudang' => 'R'],
+        'dash_wh_stock'      => ['gudang' => 'R'],
+        'dash_wh_move'       => ['gudang' => 'R'],
     ];
 
     /**
-     * Katalog modul & aksi untuk halaman pengaturan hak akses dinamis per role.
+     * Katalog modul, aksi, dan widget dashboard untuk matriks pengaturan hak akses per role.
      */
     public array $featureCatalog = [
         'Master Data' => [
@@ -197,9 +218,125 @@ class Auth extends BaseConfig
                 'levels' => ['R'],
             ],
         ],
+        'Widget Dashboard (Beranda)' => [
+            'dash_kpi_sales' => [
+                'label'  => 'KPI & Grafik Tren Penjualan',
+                'desc'   => 'Menampilkan kartu nominal Penjualan periode berjalan beserta garis tren penjualan.',
+                'levels' => ['R'],
+            ],
+            'dash_kpi_purchase' => [
+                'label'  => 'KPI & Grafik Tren Pembelian',
+                'desc'   => 'Menampilkan kartu nominal Pembelian periode berjalan beserta garis tren pembelian.',
+                'levels' => ['R'],
+            ],
+            'dash_kpi_products' => [
+                'label'  => 'KPI Total Produk',
+                'desc'   => 'Menampilkan kartu ringkasan jumlah seluruh item produk terdaftar.',
+                'levels' => ['R'],
+            ],
+            'dash_kpi_customers' => [
+                'label'  => 'KPI Total Customer',
+                'desc'   => 'Menampilkan kartu ringkasan jumlah customer terdaftar.',
+                'levels' => ['R'],
+            ],
+            'dash_kpi_suppliers' => [
+                'label'  => 'KPI Total Supplier',
+                'desc'   => 'Menampilkan kartu ringkasan jumlah supplier terdaftar.',
+                'levels' => ['R'],
+            ],
+            'dash_kpi_users' => [
+                'label'  => 'KPI Pengguna Aktif',
+                'desc'   => 'Menampilkan kartu jumlah akun pengguna yang berstatus aktif.',
+                'levels' => ['R'],
+            ],
+            'dash_locked_users' => [
+                'label'  => 'Panel Akun Terkunci',
+                'desc'   => 'Menampilkan daftar akun terkunci akibat gagal login beserta tombol buka kunci.',
+                'levels' => ['R'],
+            ],
+            'dash_top_products' => [
+                'label'  => 'Grafik Produk & Kategori Terlaris',
+                'desc'   => 'Menampilkan grafik batang produk terlaris dan donat kategori terlaris.',
+                'levels' => ['R'],
+            ],
+            'dash_approve' => [
+                'label'  => 'Panel Persetujuan Purchase Order',
+                'desc'   => 'Menampilkan antrean PO Draft di beranda untuk disetujui langsung (butuh izin Setujui PO).',
+                'levels' => ['R'],
+            ],
+            'dash_rep_purchase' => [
+                'label'  => 'Tabel & Grafik Status Pembelian',
+                'desc'   => 'Menampilkan rekap tabel PO periode berjalan dan donat komposisi status pembelian.',
+                'levels' => ['R'],
+            ],
+            'dash_rep_sales' => [
+                'label'  => 'Tabel & Grafik Status Penjualan',
+                'desc'   => 'Menampilkan rekap tabel SO periode berjalan dan donat komposisi status penjualan.',
+                'levels' => ['R'],
+            ],
+            'dash_rep_stock' => [
+                'label'  => 'Tabel Laporan Pergerakan Stok',
+                'desc'   => 'Menampilkan tabel stok awal, masuk, keluar, dan stok akhir per produk.',
+                'levels' => ['R'],
+            ],
+            'dash_pu_draft' => [
+                'label'  => 'Panel PO Draft Menunggu Persetujuan',
+                'desc'   => 'Menampilkan daftar PO Draft yang belum disetujui beserta pintasan edit.',
+                'levels' => ['R'],
+            ],
+            'dash_pu_receipt' => [
+                'label'  => 'Panel Pantau Penerimaan Barang (PO)',
+                'desc'   => 'Menampilkan progres penerimaan barang dari PO Approved yang belum lengkap.',
+                'levels' => ['R'],
+            ],
+            'dash_pu_stock' => [
+                'label'  => 'Panel Peringatan Stok Minimum & Maksimum (Purchasing)',
+                'desc'   => 'Menampilkan produk yang perlu diisi ulang beserta tombol Buat PO.',
+                'levels' => ['R'],
+            ],
+            'dash_pu_supplier' => [
+                'label'  => 'KPI Jumlah PO & Supplier Teratas',
+                'desc'   => 'Menampilkan kartu jumlah PO aktif dan peringkat supplier berdasarkan nilai PO.',
+                'levels' => ['R'],
+            ],
+            'dash_sl_delivery' => [
+                'label'  => 'Panel Status Pengiriman SO',
+                'desc'   => 'Menampilkan progres pengiriman SO Open beserta status kecukupan stoknya.',
+                'levels' => ['R'],
+            ],
+            'dash_sl_stock' => [
+                'label'  => 'Panel Ketersediaan Stok Menipis / Habis (Sales)',
+                'desc'   => 'Menampilkan kartu stok menipis dan tabel produk habis/minimum beserta harga jual.',
+                'levels' => ['R'],
+            ],
+            'dash_sl_customer' => [
+                'label'  => 'KPI Jumlah SO & Customer Teratas',
+                'desc'   => 'Menampilkan kartu jumlah SO aktif dan peringkat customer berdasarkan nilai pesanan.',
+                'levels' => ['R'],
+            ],
+            'dash_wh_receipt' => [
+                'label'  => 'Panel Antrean Penerimaan Barang (Gudang)',
+                'desc'   => 'Menampilkan kartu dan daftar PO Approved yang menunggu proses Goods Receipt.',
+                'levels' => ['R'],
+            ],
+            'dash_wh_delivery' => [
+                'label'  => 'Panel Antrean Pengiriman Barang (Gudang)',
+                'desc'   => 'Menampilkan kartu dan daftar SO Open yang menunggu proses Delivery.',
+                'levels' => ['R'],
+            ],
+            'dash_wh_stock' => [
+                'label'  => 'Panel Peringatan Stok Gudang (Min & Maks)',
+                'desc'   => 'Menampilkan kartu stok di bawah minimum serta daftar produk menipis & hampir penuh.',
+                'levels' => ['R'],
+            ],
+            'dash_wh_move' => [
+                'label'  => 'Grafik Unit Masuk/Keluar & Mutasi Terakhir',
+                'desc'   => 'Menampilkan kartu unit masuk/keluar, grafik arus barang, dan 10 mutasi terbaru.',
+                'levels' => ['R'],
+            ],
+        ],
     ];
 
-    /** Keterangan singkat peran untuk dashboard (UI-02). */
     public array $roleDescriptions = [
         'admin'      => 'Mengelola data master dan akun pengguna, serta memantau stok dan laporan.',
         'purchasing' => 'Membuat Purchase Order, memantau persetujuan dan penerimaan barang, serta memantau pembelian.',
@@ -208,7 +345,6 @@ class Auth extends BaseConfig
         'manajer'    => 'Menyetujui Purchase Order serta memantau stok dan laporan operasional.',
     ];
 
-    /** Menu navigasi sidebar. */
     public array $menu = [
         ['group' => null,           'label' => 'Beranda',            'path' => 'dashboard',            'icon' => 'bi-speedometer2',          'feature' => null,              'ready' => true, 'desc' => ''],
 
@@ -237,7 +373,6 @@ class Auth extends BaseConfig
         ['group' => 'Laporan',      'label' => 'Produk Terlaris',    'path' => 'reports/top-products', 'icon' => 'bi-trophy',                'feature' => 'report_top',      'ready' => true, 'desc' => '10 produk terlaris per periode.'],
     ];
 
-    /** Pemeriksaan hak akses terpusat dari database (NFR-19). $level: 'R' = lihat, 'W' = ubah/proses. */
     public function allows(?string $roleCode, ?string $feature, string $level = 'R'): bool
     {
         if ($feature === null) {

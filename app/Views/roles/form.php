@@ -94,7 +94,8 @@ $err    = static fn (string $f): ?string => $errors[$f] ?? null;
         <span class="rof-head-ico" aria-hidden="true"><i class="bi bi-shield-lock"></i></span>
         <div>
             <h2><?= $isEdit ? 'Ubah Role' : 'Tambah Role' ?></h2>
-            <p><?= $isEdit ? 'Perbarui nama role. Kode role tidak dapat diubah.' : 'Isi kode dan nama role baru.' ?></p>
+            <p><?= $isEdit ? 'Perbarui nama dan deskripsi role.' : 'Isi kode, nama, dan deskripsi singkat role baru.' ?>
+            </p>
         </div>
     </div>
 </div>
@@ -116,7 +117,7 @@ $err    = static fn (string $f): ?string => $errors[$f] ?? null;
                 <?php else: ?>
                 <input type="text" id="code" name="code"
                     class="form-control rof-code<?= $err('code') ? ' is-invalid' : '' ?>" maxlength="30"
-                    value="<?= esc($val('code'), 'attr') ?>" placeholder="Contoh: staf_audit" autocomplete="off"
+                    value="<?= esc($val('code'), 'attr') ?>" placeholder="Contoh: manajer_sales" autocomplete="off"
                     required autofocus oninput="this.value = this.value.toLowerCase().replace(/[^a-z0-9_]/g, '')">
                 <?php if ($err('code')): ?>
                 <div class="invalid-feedback"><?= esc($err('code')) ?></div>
@@ -127,15 +128,27 @@ $err    = static fn (string $f): ?string => $errors[$f] ?? null;
                 <?php endif; ?>
             </div>
 
-            <div class="mb-4">
+            <div class="mb-3">
                 <label for="name" class="form-label">Nama Role <span class="rof-req">*</span></label>
                 <input type="text" id="name" name="name" class="form-control<?= $err('name') ? ' is-invalid' : '' ?>"
-                    maxlength="50" value="<?= esc($val('name'), 'attr') ?>" placeholder="Contoh: Staf Audit"
+                    maxlength="50" value="<?= esc($val('name'), 'attr') ?>" placeholder="Contoh: Manajer Sales"
                     autocomplete="off" required<?= $isEdit ? ' autofocus' : '' ?>>
                 <?php if ($err('name')): ?>
                 <div class="invalid-feedback"><?= esc($err('name')) ?></div>
                 <?php else: ?>
-                <div class="form-text">Nama yang tampil pada pilihan peran di data pengguna.</div>
+                <div class="form-text">Nama yang tampil pada pilihan peran di data pengguna dan bilah atas.</div>
+                <?php endif; ?>
+            </div>
+
+            <div class="mb-4">
+                <label for="description" class="form-label">Deskripsi Tugas Role</label>
+                <textarea id="description" name="description" rows="2"
+                    class="form-control<?= $err('description') ? ' is-invalid' : '' ?>" maxlength="255"
+                    placeholder="Contoh: Memantau performa penjualan, customer teratas, serta ketersediaan stok."><?= esc($val('description')) ?></textarea>
+                <?php if ($err('description')): ?>
+                <div class="invalid-feedback"><?= esc($err('description')) ?></div>
+                <?php else: ?>
+                <div class="form-text">Tampil pada banner sapaan di halaman Beranda pengguna dengan role ini.</div>
                 <?php endif; ?>
             </div>
 

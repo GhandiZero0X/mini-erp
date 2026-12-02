@@ -4,14 +4,16 @@ namespace App\Controllers;
 
 use App\Libraries\DashboardStats;
 use App\Models\ProductModel;
+use App\Models\RoleModel;
 
-/** UI-02 Beranda/dashboard. Isi berbeda per peran mengikuti matriks hak akses. */
+/** UI-02 Beranda/dashboard. Isi widget dan pintasan mengikuti matriks hak akses role. */
 class Dashboard extends BaseController
 {
     public function index()
     {
         $user = auth_user();
         $cfg  = config('Auth');
+        $role = $user['role_code'];
 
         // Pintasan = menu yang boleh diakses peran ini, dikelompokkan, tanpa Beranda itu sendiri
         $shortcuts = [];
@@ -22,51 +24,51 @@ class Dashboard extends BaseController
             $shortcuts[$item['group']][] = $item;
         }
 
-        // Widget mana yang boleh tampil untuk peran ini (deny by default lewat allows())
-        $role      = $user['role_code'];
-        $isManager   = $role === 'manajer';
-        $isWarehouse = $role === 'gudang';
-        $isSales     = $role === 'sales';
-        $isPurchasing = $role === 'purchasing';
+        // Deskripsi role diambil dari kolom roles.description (fallback ke Config\Auth)
+        $roleRow  = (new RoleModel())->where('code', $role)->first();
+        $roleDesc = trim((string) ($roleRow['description'] ?? ''));
+        if ($roleDesc === '') {
+            $roleDesc = $cfg->roleDescriptions[$role] ?? '';
+        }
 
+        // Seluruh widget dashboard kini 100% dikendalikan oleh pengaturan hak akses role
         $can = [
-            'sales'     => $cfg->allows($role, 'report_sales'),
-            'purchase'  => $cfg->allows($role, 'report_purchase'),
-            'products'  => $cfg->allows($role, 'master_data') && ! $isSales && ! $isPurchasing, // Sales/Purchasing: diganti kartu khusus peran
-            'customers' => $cfg->allows($role, 'master_data') && ! $isPurchasing,
-            'users'     => $cfg->allows($role, 'users', 'W'),
-            'locked'    => $cfg->allows($role, 'users', 'W'),
-            'top'       => $cfg->allows($role, 'report_top'),
+            'sales'     => $cfg->allows($role, 'dash_kpi_sales'),
+            'purchase'  => $cfg->allows($role, 'dash_kpi_purchase'),
+            'products'  => $cfg->allows($role, 'dash_kpi_products'),
+            'customers' => $cfg->allows($role, 'dash_kpi_customers'),
+            'suppliers' => $cfg->allows($role, 'dash_kpi_suppliers'),
+            'users'     => $cfg->allows($role, 'dash_kpi_users'),
+            'locked'    => $cfg->allows($role, 'dash_locked_users') && $cfg->allows($role, 'users', 'W'),
+            'top'       => $cfg->allows($role, 'dash_top_products'),
 
-            // BARU: panel khusus Manajer (tetap lewat allows() agar mengikuti matriks hak akses)
-            'approve'      => $isManager && $cfg->allows($role, 'po_approve', 'W'),
-            'rep_purchase' => ($isManager || $isPurchasing) && $cfg->allows($role, 'report_purchase'),
-            'rep_sales'    => ($isManager || $isSales) && $cfg->allows($role, 'report_sales'),
-            'rep_stock'    => $isManager && $cfg->allows($role, 'report_stock'),
+            // Panel Laporan & Persetujuan
+            'approve'      => $cfg->allows($role, 'dash_approve') && $cfg->allows($role, 'po_approve', 'W'),
+            'rep_purchase' => $cfg->allows($role, 'dash_rep_purchase'),
+            'rep_sales'    => $cfg->allows($role, 'dash_rep_sales'),
+            'rep_stock'    => $cfg->allows($role, 'dash_rep_stock'),
 
-            // BARU: panel khusus Staff Gudang
-            'wh_receipt'   => $isWarehouse && $cfg->allows($role, 'goods_receipt', 'W'),
-            'wh_delivery'  => $isWarehouse && $cfg->allows($role, 'delivery', 'W'),
-            'wh_stock'     => $isWarehouse && $cfg->allows($role, 'stock'),
-            'wh_move'      => $isWarehouse && $cfg->allows($role, 'stock_movement'),
+            // Panel Gudang
+            'wh_receipt'   => $cfg->allows($role, 'dash_wh_receipt'),
+            'wh_delivery'  => $cfg->allows($role, 'dash_wh_delivery'),
+            'wh_stock'     => $cfg->allows($role, 'dash_wh_stock'),
+            'wh_move'      => $cfg->allows($role, 'dash_wh_move'),
 
-            // BARU: panel khusus Sales (semua lewat allows(); Sales hanya LIHAT status pengiriman)
-            'sl_create'    => $isSales && $cfg->allows($role, 'sales_order', 'W'),
-            'sl_delivery'  => $isSales && $cfg->allows($role, 'sales_order'),
-            'sl_customer'  => $isSales && $cfg->allows($role, 'sales_order'),
-            'sl_stock'     => $isSales && $cfg->allows($role, 'stock'),
+            // Panel Sales
+            'sl_create'    => $cfg->allows($role, 'sales_order', 'W'),
+            'sl_delivery'  => $cfg->allows($role, 'dash_sl_delivery'),
+            'sl_customer'  => $cfg->allows($role, 'dash_sl_customer'),
+            'sl_stock'     => $cfg->allows($role, 'dash_sl_stock'),
 
-            // BARU: panel khusus Purchasing (Purchasing hanya LIHAT penerimaan barang & status persetujuan)
-            'pu_create'    => $isPurchasing && $cfg->allows($role, 'purchase_order', 'W'),
-            'pu_draft'     => $isPurchasing && $cfg->allows($role, 'purchase_order', 'W'),
-            'pu_receipt'   => $isPurchasing && $cfg->allows($role, 'purchase_order'),
-            'pu_supplier'  => $isPurchasing && $cfg->allows($role, 'purchase_order'),
-            'suppliers'    => $isPurchasing && $cfg->allows($role, 'master_data'),
-            'pu_stock'     => $isPurchasing && $cfg->allows($role, 'purchase_order'),
+            // Panel Purchasing
+            'pu_create'    => $cfg->allows($role, 'purchase_order', 'W'),
+            'pu_draft'     => $cfg->allows($role, 'dash_pu_draft'),
+            'pu_receipt'   => $cfg->allows($role, 'dash_pu_receipt'),
+            'pu_supplier'  => $cfg->allows($role, 'dash_pu_supplier'),
+            'pu_stock'     => $cfg->allows($role, 'dash_pu_stock'),
         ];
 
         // Peringatan stok Purchasing (di bawah minimum / mendekati batas maksimum).
-        // Mengikuti $can supaya satu aturan hak akses dipakai di controller dan view.
         $stockAlerts = ['nearMin' => [], 'nearMax' => []];
         if (! empty($can['pu_stock'])) {
             $products    = new ProductModel();
@@ -83,9 +85,8 @@ class Dashboard extends BaseController
         $end    = (string) $this->request->getGet('end');
 
         // Query statistik hanya dijalankan untuk widget yang diizinkan.
-        // BARU: Manajer melihat 10 produk terlaris, peran lain tetap 5.
         $stats = (new DashboardStats())->collect($can, [
-            'topLimit' => $isManager ? 10 : 5,
+            'topLimit' => ($role === 'manajer' || $cfg->allows($role, 'po_approve', 'W')) ? 10 : 5,
             'period'   => $period,
             'ref'      => $ref,
             'start'    => $start,
@@ -95,12 +96,10 @@ class Dashboard extends BaseController
         return view('dashboard/index', [
             'title'       => 'Beranda',
             'user'        => $user,
-            'roleDesc'    => $cfg->roleDescriptions[$user['role_code']] ?? '',
+            'roleDesc'    => $roleDesc,
             'shortcuts'   => $shortcuts,
             'stockAlerts' => $stockAlerts,
             'can'         => $can,
-        ] + $stats); // kpi, trend, topProducts, topCategories, lockedUsers, topLimit, pendingPOs, repPurchase, repSales, repStock,
-        // whReceipts, whDeliveries, whLowStock, whHighStock, whFlow, whMovements, periodInfo,
-        // slDeliveries, slStock, slCustomers, puDrafts, puReceipts, puSuppliers
+        ] + $stats);
     }
 }

@@ -237,7 +237,7 @@ class DashboardStats
             )->getResultArray();
         }
 
-        // ---- Panel Manajer ----
+        // ---- Panel Manajer / Laporan ----
         if (! empty($can['approve'])) {
             $out['pendingPOs'] = $this->pendingPurchaseOrders();
         }
@@ -278,9 +278,9 @@ class DashboardStats
 
         // ---- Panel Sales ----
         if (! empty($can['sl_customer'])) {
-            // jumlah SO aktif pada periode (repSales sudah terisi di atas), di luar yang dibatalkan
+            $salesRows           = ! empty($can['rep_sales']) ? $out['repSales'] : $this->salesReport($range);
             $out['kpi']['sl_so'] = count(array_filter(
-                $out['repSales'],
+                $salesRows,
                 static fn (array $r): bool => $r['status'] !== 'Dibatalkan'
             ));
             $out['slCustomers'] = $this->topCustomers(5, $range);
@@ -300,9 +300,9 @@ class DashboardStats
             $out['kpi']['suppliers'] = $this->db->table('suppliers')->countAllResults();
         }
         if (! empty($can['pu_supplier'])) {
-            // jumlah PO aktif pada periode (repPurchase sudah terisi di atas), di luar yang dibatalkan
+            $purchaseRows        = ! empty($can['rep_purchase']) ? $out['repPurchase'] : $this->purchaseReport($range);
             $out['kpi']['pu_po'] = count(array_filter(
-                $out['repPurchase'],
+                $purchaseRows,
                 static fn (array $r): bool => $r['status'] !== 'Dibatalkan'
             ));
             $out['puSuppliers'] = $this->topSuppliers(5, $range);
@@ -615,8 +615,9 @@ class DashboardStats
      *   Keluar     = jumlah mutasi negatif dalam periode (bernilai negatif)
      *   Stok Akhir = Awal + Masuk + Keluar (dihitung di view/controller)
      * Produk tanpa mutasi tetap muncul dengan nilai 0.
+     *
+     * @param array{start: string, end: string} $range
      */
-    /** @param array{start: string, end: string} $range */
     private function stockReport(array $range): array
     {
         $rows = $this->db->query(
