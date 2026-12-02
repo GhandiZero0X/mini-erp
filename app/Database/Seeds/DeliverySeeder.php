@@ -38,13 +38,8 @@ class DeliverySeeder extends Seeder
             // SO-202611-0007 terkirim sebagian -> tetap Open
             ['number' => 'DL-202611-0007', 'so' => 'SO-202611-0007', 'date' => '2026-11-29', 'items' => [['NET-001', 6], ['NET-002', 3]]],
 
-            // ── DESEMBER 2026 ───────────────────────────────────────────────────
-            // SO-202612-0001 terkirim penuh -> otomatis menjadi Selesai
-            ['number' => 'DL-202612-0001', 'so' => 'SO-202612-0001', 'date' => '2026-12-06', 'items' => [['MON-001', 8], ['PER-001', 10], ['NET-002', 4]]],
-            // SO-202612-0002 terkirim sebagian -> tetap Open
-            ['number' => 'DL-202612-0002', 'so' => 'SO-202612-0002', 'date' => '2026-12-11', 'items' => [['VGA-001', 4], ['CPU-001', 8]]],
-            // SO-202612-0003 terkirim penuh -> otomatis menjadi Selesai
-            ['number' => 'DL-202612-0003', 'so' => 'SO-202612-0003', 'date' => '2026-12-15', 'items' => [['STG-002', 10], ['RAM-001', 15]]],
+            // ── DESEMBER 2026 (s/d 02 Des) ─────────────────────────────────────────
+            // SO-202612-0001 (02 Des) belum dikirim
         ];
 
         $gudang = $this->userId('gudang');

@@ -69,18 +69,10 @@ class SalesOrderSeeder extends Seeder
                 'items'  => [['NET-001', 8, 540000], ['NET-002', 4, 1650000]],
             ],
 
-            // ── DESEMBER 2026 (Setengah Bulan: 05 - 14 Des) ─────────────────────
+            // ── DESEMBER 2026 (s/d 02 Des) ─────────────────────────────────────────
             [
-                'number' => 'SO-202612-0001', 'date' => '2026-12-05', 'customer' => 'PT Mitra Sekolah Teknologi', 'status' => 'Open',
+                'number' => 'SO-202612-0001', 'date' => '2026-12-02', 'customer' => 'PT Mitra Sekolah Teknologi', 'status' => 'Open',
                 'items'  => [['MON-001', 8, 1550000], ['PER-001', 10, 340000], ['NET-002', 4, 1650000]],
-            ],
-            [
-                'number' => 'SO-202612-0002', 'date' => '2026-12-10', 'customer' => 'Kantor Notaris Hartono', 'status' => 'Open',
-                'items'  => [['VGA-001', 6, 3650000], ['CPU-001', 10, 1950000]],
-            ],
-            [
-                'number' => 'SO-202612-0003', 'date' => '2026-12-14', 'customer' => 'Toko Komputer Maju Jaya', 'status' => 'Open',
-                'items'  => [['STG-002', 10, 1300000], ['RAM-001', 15, 420000]],
             ],
         ];
 

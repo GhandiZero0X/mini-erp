@@ -82,21 +82,11 @@ class PurchaseOrderSeeder extends Seeder
                 'items'  => [['NET-001', 10, 450000], ['NET-002', 5, 1400000]],
             ],
 
-            // ── DESEMBER 2026 (Setengah Bulan: 02 - 15 Des) ─────────────────────
+            // ── DESEMBER 2026 (s/d 02 Des) ─────────────────────────────────────────
             [
                 'number' => 'PO-202612-0001', 'date' => '2026-12-02', 'supplier' => 'PT Datascrip Komponen',
                 'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
                 'items'  => [['MON-001', 10, 1350000], ['PER-001', 15, 280000], ['NET-002', 6, 1400000]],
-            ],
-            [
-                'number' => 'PO-202612-0002', 'date' => '2026-12-07', 'supplier' => 'PT Erajaya Hardware Supply',
-                'status' => 'Approved', 'created_by' => 'purchasing', 'approved_by' => 'manajer',
-                'items'  => [['VGA-001', 6, 3200000], ['CPU-001', 10, 1700000]],
-            ],
-            [
-                'number' => 'PO-202612-0003', 'date' => '2026-12-15', 'supplier' => 'PT Synnex Metrodata Indonesia',
-                'status' => 'Draft', 'created_by' => 'purchasing',
-                'items'  => [['RAM-002', 12, 700000], ['STG-002', 10, 1100000]],
             ],
         ];
 

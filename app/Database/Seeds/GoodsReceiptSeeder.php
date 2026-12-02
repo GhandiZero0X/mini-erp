@@ -42,11 +42,8 @@ class GoodsReceiptSeeder extends Seeder
             ['number' => 'GR-202611-0006', 'po' => 'PO-202611-0006', 'date' => '2026-11-24', 'items' => [['VGA-002', 4], ['MON-002', 6], ['PER-003', 8]]],
             ['number' => 'GR-202611-0007', 'po' => 'PO-202611-0007', 'date' => '2026-11-29', 'items' => [['NET-001', 10], ['NET-002', 5]]],
 
-            // ── DESEMBER 2026 ───────────────────────────────────────────────────
-            // PO-202612-0001 diterima penuh
-            ['number' => 'GR-202612-0001', 'po' => 'PO-202612-0001', 'date' => '2026-12-04', 'items' => [['MON-001', 10], ['PER-001', 15], ['NET-002', 6]]],
-            // PO-202612-0002 diterima sebagian
-            ['number' => 'GR-202612-0002', 'po' => 'PO-202612-0002', 'date' => '2026-12-09', 'items' => [['VGA-001', 6], ['CPU-001', 5]]],
+            // ── DESEMBER 2026 (s/d 02 Des) ─────────────────────────────────────────
+            // PO-202612-0001 (02 Des) belum diterima
         ];
 
         $gudang = $this->userId('gudang');
