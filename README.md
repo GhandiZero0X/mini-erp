@@ -51,9 +51,9 @@ Sales Order (Open -> Selesai)      -> Delivery (Aktif/Terjadwal)-> stok berkuran
 | Purchasing | Purchase Order (`Draft`/`Approved`/`Dibatalkan`), ubah PO `Draft`, persetujuan PO dan pembatalan sisa item sebagian (*short-close*) oleh Manajer, otorisasi Manajer saat mengubah harga satuan, peringatan kapasitas `max_stock` (bawaan berupa peringatan; dapat dijadikan batas keras lewat konfigurasi), Goods Receipt (penerimaan bertahap), pembatalan PO dan GR |
 | Sales | Sales Order (`Open`/`Selesai`/`Dibatalkan`), ubah SO `Open` (selama belum ada Delivery aktif), otorisasi Manajer saat mengubah harga satuan, pembuatan PO `Draft` otomatis (*Auto-PO*) jika stok kurang, Delivery (pengiriman bertahap, status `Aktif` atau `Terjadwal` untuk tanggal mendatang beserta aktivasinya, penutupan SO otomatis ke `Selesai`), pembatalan SO dan Delivery |
 | Inventory | Stok per produk (dengan filter kategori), histori mutasi stok lengkap dengan saldo awal, masuk/keluar, dan saldo akhir per baris mutasi |
-| Dashboard per Peran | Filter periode (`Hari Ini`, `Minggu Ini`, `Bulan Ini`, `Tahun Ini`), kartu KPI, grafik tren & kategori, serta panel khusus peran (termasuk widget Purchasing untuk produk perlu dipesan ulang dengan tombol **Buat PO** dan produk mendekati `max_stock`) |
+| Dashboard per Peran | Filter periode (`Hari Ini`, `Minggu Ini`, `Bulan Ini`, `Tahun Ini`, serta rentang tanggal *custom* dan navigasi periode historis), kartu KPI, grafik tren & kategori, serta panel & widget yang dikendalikan hak akses peran (termasuk widget Purchasing untuk produk perlu dipesan ulang dengan tombol **Buat PO** dan produk mendekati `max_stock`) |
 | Laporan | Pembelian (PO `Approved`), penjualan (SO selain `Dibatalkan`), stok (filter kategori), dan 10 produk terlaris, dilengkapi unduh Excel (`.xlsx`) dua sheet (*Laporan* + *Grafik* native Excel) |
-| Administrasi | Kelola akun pengguna (tambah, ubah nama/peran dengan penguncian peran Admin, aktif/nonaktif, reset password, buka kunci) dan **History Data** (*audit log* `master_logs` read-only khusus Admin untuk perubahan master data) |
+| Administrasi | Kelola akun pengguna (tambah, ubah nama/peran dengan penguncian peran Admin, aktif/nonaktif, reset password, buka kunci), **Kelola Role & Hak Akses** (CRUD peran serta pengaturan hak akses modul dan widget dashboard per peran), dan **History Data** (*audit log* `master_logs` read-only khusus Admin untuk perubahan master data) |
 
 ## Teknologi
 
@@ -146,7 +146,7 @@ public string $appTimezone = 'Asia/Jakarta';
 Tanpa ini, jam dokumen tampil dalam UTC (selisih 7 jam) dan tanggal bawaan di form bisa mundur sehari
 pada dini hari.
 
-### 5. Jalankan migrasi (membuat 18 tabel)
+### 5. Jalankan migrasi (membuat 19 tabel)
 
 ```bash
 php spark migrate
@@ -160,9 +160,9 @@ php spark db:seed DatabaseSeeder
 
 `DatabaseSeeder` mengisi:
 
-- 5 peran dan 5 akun pengguna
+- 5 peran (beserta hak akses modul dan widget dashboard bawaannya di `role_permissions`) dan 5 akun pengguna
 - 10 kategori, 5 satuan (`PCS`, `KG`, `BOX`, `LTR`, `MTR`), 16 produk beserta stok awalnya, 5 supplier, dan 5 customer
-- **Data transaksi contoh periode Oktober–Desember 2026** (PO, Goods Receipt, Sales Order, Delivery) lengkap dengan stok, histori mutasi, dan log perubahan master data (`master_logs`), termasuk contoh dokumen yang dibatalkan serta verifikasi otomatis sinkronisasi stok
+- **Data transaksi contoh periode Oktober–2 Desember 2026** (PO, Goods Receipt, Sales Order, Delivery; dokumen baru per 2 Desember 2026 berstatus belum diterima/dikirim) lengkap dengan stok, histori mutasi, dan log perubahan master data (`master_logs`), termasuk contoh dokumen yang dibatalkan serta verifikasi otomatis sinkronisasi stok
 
 ### 7. Jalankan aplikasi
 
@@ -196,6 +196,7 @@ adalah `' Password123!'` dengan satu spasi di depan).
 | Master data (Kategori, Produk, Supplier, Customer) | Ubah | Lihat | - | Lihat | - |
 | Master satuan (`units`) | Ubah | - | - | - | - |
 | Kelola pengguna | Ubah | - | - | - | - |
+| Kelola peran & hak akses | Ubah | - | - | - | - |
 | History Data Master (`master-logs`) | Lihat | - | - | - | - |
 | Purchase Order | - | Ubah, Batal (tanpa approve) | Lihat | - | Lihat, Approve, Batal Item |
 | Goods Receipt | - | - | Ubah, Batal | - | - |
@@ -207,7 +208,7 @@ adalah `' Password123!'` dengan satu spasi di depan).
 
 Catatan tambahan:
 - Pada daftar **Produk**, harga beli dan harga jual hanya ditampilkan kepada pengguna dengan hak ubah (`master_data` level `W`, yaitu Admin).
-- Hak akses diperiksa di sisi server pada setiap permintaan (`AuthFilter`), bukan hanya dengan menyembunyikan menu. Aturan lengkapnya ada di `app/Config/Auth.php`.
+- Hak akses diperiksa di sisi server pada setiap permintaan (`AuthFilter`), bukan hanya dengan menyembunyikan menu. Matriks bawaan didefinisikan di `app/Config/Auth.php` dan disimpan di tabel `role_permissions` sehingga Admin dapat menyesuaikan hak akses modul maupun widget dashboard tiap peran melalui menu **Role**.
 
 ## Aturan Bisnis Penting
 
@@ -233,16 +234,16 @@ app/
   Controllers/   Tipis: menerima request, memanggil Service/Model, memilih View
   Services/      Logika bisnis dan validasi (StockService, DocumentNumberService,
                  PriceAuthorizationService, PurchaseOrderService, SalesOrderService, dst.)
-  Models/        Akses data, query berparameter (termasuk MasterLogHistoryModel, UnitModel)
+  Models/        Akses data, query berparameter (termasuk RoleModel, MasterLogHistoryModel, UnitModel)
   Filters/       AuthFilter dan GuestFilter
   Helpers/       auth_helper dan format_helper (Rupiah, tanggal, label status)
   Exceptions/    Exception khusus aplikasi (InsufficientStockException)
   Language/      File bahasa (pesan)
   Libraries/     DashboardStats, InputGuard, MasterLogger, ReportWorkbook
   ThirdParty/    Kode pihak ketiga
-  Views/         Template Bootstrap (layouts/main, partials/char_counter, master_logs, units, dst.)
+  Views/         Template Bootstrap (layouts/main, partials/char_counter, roles, master_logs, units, dst.)
   Database/
-    Migrations/  18 tabel (roles sampai stock_movements, termasuk units dan master_logs)
+    Migrations/  19 tabel (roles, role_permissions sampai stock_movements, termasuk units dan master_logs)
     Seeds/       Data awal dan data contoh
 public/
   img/Logo.png   Logo aplikasi
