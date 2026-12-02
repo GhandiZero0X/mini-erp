@@ -513,6 +513,37 @@ $animIndex = 0; // dipakai untuk jeda animasi bertahap
     height: 290px;
 }
 
+.dx-chart-trend canvas {
+    cursor: grab;
+    user-select: none;
+    touch-action: pan-y;
+}
+
+.dx-chart-trend canvas.is-dragging {
+    cursor: grabbing;
+}
+
+.dx-trend-tools {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    flex-wrap: wrap;
+}
+
+.dx-leg.dx-reset-zoom {
+    color: var(--dx-accent, #4f46e5);
+    border-color: rgba(79, 70, 229, .25);
+    background: rgba(79, 70, 229, .06);
+}
+
+.dx-leg.dx-reset-zoom:hover {
+    background: rgba(79, 70, 229, .12);
+}
+
+.dx-leg.dx-reset-zoom[hidden] {
+    display: none;
+}
+
 .dx-chart.sm {
     height: 260px;
 }
@@ -1385,9 +1416,15 @@ a.dx-btn {
                     <p class="dx-card-sub">Nilai transaksi per <?= esc($periodInfo['unit_name']) ?> &middot;
                         <?= esc($periodInfo['span']) ?></p>
                 </div>
-                <div class="dx-legend" id="dxTrendLegend"></div>
+                <div class="dx-trend-tools">
+                    <div class="dx-legend" id="dxTrendLegend"></div>
+                    <button type="button" class="dx-leg dx-reset-zoom" id="dxTrendReset" hidden
+                        title="Reset tampilan grafik (atau klik ganda pada grafik)">
+                        <i class="bi bi-arrow-counterclockwise"></i><span>Reset Zoom</span>
+                    </button>
+                </div>
             </div>
-            <div class="dx-chart"><canvas id="dxTrend"></canvas></div>
+            <div class="dx-chart dx-chart-trend"><canvas id="dxTrend"></canvas></div>
         </article>
         <?php endif; ?>
 
@@ -2646,6 +2683,11 @@ foreach ($shortcuts as $group => $items):
         if (data.trend.sales) sets.push(mk('Penjualan', data.trend.sales, '#4f46e5'));
         if (data.trend.purchase) sets.push(mk('Pembelian', data.trend.purchase, '#10b981'));
 
+        const totalPoints = Array.isArray(data.trend.labels) ? data.trend.labels.length : 0;
+        const defaultWindow = Math.min(totalPoints, Math.max(2, Number(data.trend.window) || totalPoints));
+        const defaultMin = Math.max(0, totalPoints - defaultWindow);
+        const defaultMax = Math.max(0, totalPoints - 1);
+
         const trendChart = new Chart(trendEl, {
             type: 'line',
             data: {
@@ -2670,6 +2712,8 @@ foreach ($shortcuts as $group => $items):
                 },
                 scales: {
                     x: {
+                        min: totalPoints > 2 ? defaultMin : undefined,
+                        max: totalPoints > 2 ? defaultMax : undefined,
                         grid: {
                             display: false
                         },
@@ -2693,6 +2737,163 @@ foreach ($shortcuts as $group => $items):
             },
         });
         buildLegend(trendChart, sets);
+
+        // Interaksi zoom & geser (Ctrl+Scroll: zoom, Shift+Scroll / drag: geser, klik ganda: reset)
+        const resetBtn = document.getElementById('dxTrendReset');
+        const trendWrap = trendEl.parentElement || trendEl;
+        if (totalPoints > 2) {
+            const minSpan = Math.min(2, totalPoints - 1);
+            let viewMin = defaultMin;
+            let viewMax = defaultMax;
+            let appliedMin = defaultMin;
+            let appliedMax = defaultMax;
+
+            const syncResetBtn = () => {
+                if (!resetBtn) return;
+                const changed = appliedMin !== defaultMin || appliedMax !== defaultMax;
+                resetBtn.hidden = !changed;
+            };
+
+            const applyRange = (nextMin, nextMax, animate, zoomDir, pointerRatio) => {
+                const span = Math.max(minSpan, Math.min(totalPoints - 1, nextMax - nextMin));
+                let clampedMin = Math.max(0, Math.min(totalPoints - 1 - span, nextMin));
+                let clampedMax = clampedMin + span;
+                viewMin = clampedMin;
+                viewMax = clampedMax;
+
+                let rMin = Math.round(clampedMin);
+                let rMax = Math.round(clampedMax);
+                if (rMax - rMin < minSpan) {
+                    if (rMin + minSpan <= totalPoints - 1) {
+                        rMax = rMin + minSpan;
+                    } else {
+                        rMin = Math.max(0, totalPoints - 1 - minSpan);
+                        rMax = totalPoints - 1;
+                    }
+                }
+
+                // Pastikan setiap langkah zoom tetap terlihat meski rentang titik kecil
+                if (zoomDir && rMin === appliedMin && rMax === appliedMax) {
+                    const curSpan = appliedMax - appliedMin;
+                    const ratio = typeof pointerRatio === 'number' ? pointerRatio : 0.5;
+                    if (zoomDir < 0 && curSpan > minSpan) {
+                        if (ratio >= 0.5 && appliedMin < appliedMax - minSpan) {
+                            rMin = appliedMin + 1;
+                        } else {
+                            rMax = appliedMax - 1;
+                        }
+                        viewMin = rMin;
+                        viewMax = rMax;
+                    } else if (zoomDir > 0 && curSpan < totalPoints - 1) {
+                        if (appliedMin > 0 && (ratio >= 0.5 || appliedMax >= totalPoints - 1)) {
+                            rMin = appliedMin - 1;
+                        } else if (appliedMax < totalPoints - 1) {
+                            rMax = appliedMax + 1;
+                        }
+                        viewMin = rMin;
+                        viewMax = rMax;
+                    }
+                }
+
+                if (rMin === appliedMin && rMax === appliedMax) {
+                    return;
+                }
+                appliedMin = rMin;
+                appliedMax = rMax;
+                trendChart.options.scales.x.min = rMin;
+                trendChart.options.scales.x.max = rMax;
+                trendChart.update(animate ? undefined : 'none');
+                syncResetBtn();
+            };
+
+            const resetZoom = () => applyRange(defaultMin, defaultMax, true);
+
+            if (resetBtn) {
+                resetBtn.addEventListener('click', resetZoom);
+            }
+
+            trendEl.addEventListener('dblclick', resetZoom);
+
+            trendWrap.addEventListener('wheel', function(e) {
+                const isZoom = e.ctrlKey || e.metaKey;
+                const isShiftPan = e.shiftKey;
+                const isTrackpadHoriz = !isZoom && !isShiftPan && Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 0;
+                if (!isZoom && !isShiftPan && !isTrackpadHoriz) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+                const area = trendChart.chartArea;
+                const areaLeft = area ? area.left : 0;
+                const areaWidth = area && area.width > 0 ? area.width : Math.max(1, trendEl.clientWidth);
+
+                if (isZoom) {
+                    const rawZoom = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+                    if (rawZoom === 0) return;
+                    const rect = trendEl.getBoundingClientRect();
+                    const pointerRatio = Math.max(0, Math.min(1, (e.clientX - rect.left - areaLeft) / areaWidth));
+                    const currentSpan = viewMax - viewMin;
+                    const zoomDir = rawZoom < 0 ? -1 : 1;
+                    const factor = zoomDir < 0 ? 0.8 : 1.25;
+                    const nextSpan = Math.max(minSpan, Math.min(totalPoints - 1, currentSpan * factor));
+                    const anchor = viewMin + currentSpan * pointerRatio;
+                    const nextMin = anchor - nextSpan * pointerRatio;
+                    applyRange(nextMin, nextMin + nextSpan, false, zoomDir, pointerRatio);
+                    return;
+                }
+
+                // Shift+Scroll (Chromium sering mengirim deltaX saat Shift ditekan) atau geser horizontal trackpad
+                const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                if (rawDelta === 0) return;
+                const currentSpan = viewMax - viewMin;
+                const step = Math.max(0.75, currentSpan * 0.15) * (rawDelta > 0 ? 1 : -1);
+                applyRange(viewMin + step, viewMax + step, false);
+            }, {
+                passive: false,
+                capture: true
+            });
+
+            let dragging = false;
+            let dragStartX = 0;
+            let dragStartMin = 0;
+            let dragStartMax = 0;
+
+            trendEl.addEventListener('pointerdown', function(e) {
+                if (e.button !== 0) return;
+                dragging = true;
+                dragStartX = e.clientX;
+                dragStartMin = viewMin;
+                dragStartMax = viewMax;
+                trendEl.classList.add('is-dragging');
+                if (trendEl.setPointerCapture) {
+                    try {
+                        trendEl.setPointerCapture(e.pointerId);
+                    } catch (_) {}
+                }
+            });
+
+            window.addEventListener('pointermove', function(e) {
+                if (!dragging) return;
+                const area = trendChart.chartArea;
+                const areaWidth = area && area.width > 0 ? area.width : Math.max(1, trendEl.clientWidth);
+                const dx = e.clientX - dragStartX;
+                const span = dragStartMax - dragStartMin;
+                const shift = -(dx / areaWidth) * span;
+                applyRange(dragStartMin + shift, dragStartMax + shift, false);
+            });
+
+            const stopDrag = function(e) {
+                if (!dragging) return;
+                dragging = false;
+                trendEl.classList.remove('is-dragging');
+                if (e && e.pointerId !== undefined && trendEl.releasePointerCapture) {
+                    try {
+                        trendEl.releasePointerCapture(e.pointerId);
+                    } catch (_) {}
+                }
+            };
+            window.addEventListener('pointerup', stopDrag);
+            window.addEventListener('pointercancel', stopDrag);
+        }
     }
 
     // -- Batang horizontal: produk terlaris

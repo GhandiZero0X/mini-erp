@@ -22,10 +22,10 @@ class DashboardStats
      * Minggu dimulai hari Senin (perilaku date_trunc('week') di PostgreSQL).
      */
     private const PERIODS = [
-        'day'   => ['unit' => 'day',   'buckets' => 14, 'label' => 'Hari Ini',   'prev' => 'kemarin',     'unit_name' => 'hari',   'span' => '14 hari terakhir'],
-        'week'  => ['unit' => 'week',  'buckets' => 8,  'label' => 'Minggu Ini', 'prev' => 'minggu lalu', 'unit_name' => 'minggu', 'span' => '8 minggu terakhir'],
-        'month' => ['unit' => 'month', 'buckets' => 6,  'label' => 'Bulan Ini',  'prev' => 'bulan lalu',  'unit_name' => 'bulan',  'span' => '6 bulan terakhir'],
-        'year'  => ['unit' => 'year',  'buckets' => 5,  'label' => 'Tahun Ini',  'prev' => 'tahun lalu',  'unit_name' => 'tahun',  'span' => '5 tahun terakhir'],
+        'day'   => ['unit' => 'day',   'buckets' => 14, 'history' => 90, 'label' => 'Hari Ini',   'prev' => 'kemarin',     'unit_name' => 'hari',   'span' => '14 hari terakhir'],
+        'week'  => ['unit' => 'week',  'buckets' => 8,  'history' => 52, 'label' => 'Minggu Ini', 'prev' => 'minggu lalu', 'unit_name' => 'minggu', 'span' => '8 minggu terakhir'],
+        'month' => ['unit' => 'month', 'buckets' => 6,  'history' => 36, 'label' => 'Bulan Ini',  'prev' => 'bulan lalu',  'unit_name' => 'bulan',  'span' => '6 bulan terakhir'],
+        'year'  => ['unit' => 'year',  'buckets' => 5,  'history' => 15, 'label' => 'Tahun Ini',  'prev' => 'tahun lalu',  'unit_name' => 'tahun',  'span' => '5 tahun terakhir'],
     ];
 
     private BaseConnection $db;
@@ -90,12 +90,13 @@ class DashboardStats
             'puSuppliers'   => [],
         ];
 
-        // ---- Tren N periode terakhir (sekaligus dipakai untuk kartu + persentase naik/turun) ----
+        // ---- Tren N periode terakhir + riwayat historis untuk geser/zoom grafik ----
+        $history  = $spec['history'];
         $sales    = ! empty($can['sales'])
-            ? $this->series('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $unit, $buckets)
+            ? $this->series('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $unit, $history)
             : null;
         $purchase = ! empty($can['purchase'])
-            ? $this->series('purchase_orders', 'po_date', "t.status = 'Approved'", $unit, $buckets)
+            ? $this->series('purchase_orders', 'po_date', "t.status = 'Approved'", $unit, $history)
             : null;
 
         $base = $sales ?? $purchase;
@@ -104,6 +105,7 @@ class DashboardStats
                 'labels'   => array_column($base, 'label'),
                 'sales'    => $sales !== null ? array_column($sales, 'total') : null,
                 'purchase' => $purchase !== null ? array_column($purchase, 'total') : null,
+                'window'   => $buckets,
             ];
         }
 
@@ -257,7 +259,7 @@ class DashboardStats
         return $rows;
     }
 
-    /** Label sumbu-x: hari "26 Nov", minggu "Mgg 23 Nov" (tanggal Senin), bulan "Nov 26", tahun "2026". */
+    /** Label sumbu-x: hari "26 Nov", minggu "23-29 Nov" / "30 Nov-6 Des", bulan "Nov 26", tahun "2026". */
     private function bucketLabel(string $ymd, string $unit): string
     {
         $y = substr($ymd, 0, 4);
@@ -266,10 +268,25 @@ class DashboardStats
 
         return match ($unit) {
             'day'   => $d . ' ' . self::MONTHS[$m],
-            'week'  => 'Mgg ' . $d . ' ' . self::MONTHS[$m],
+            'week'  => $this->weekRangeLabel($ymd),
             'month' => self::MONTHS[$m] . ' ' . substr($y, 2, 2),
             default => $y,
         };
+    }
+
+    /** Rentang 7 hari untuk label mingguan (Senin-Minggu), mis. "23-29 Nov" atau "30 Nov-6 Des". */
+    private function weekRangeLabel(string $ymd): string
+    {
+        $s  = new \DateTimeImmutable($ymd);
+        $e  = $s->modify('+6 days');
+        $ms = self::MONTHS[(int) $s->format('n') - 1];
+        $me = self::MONTHS[(int) $e->format('n') - 1];
+
+        if ($ms === $me) {
+            return (int) $s->format('j') . '-' . (int) $e->format('j') . ' ' . $ms;
+        }
+
+        return (int) $s->format('j') . ' ' . $ms . '-' . (int) $e->format('j') . ' ' . $me;
     }
 
     /**
