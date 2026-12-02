@@ -1344,6 +1344,121 @@ a.dx-btn {
     color: var(--dx-muted);
 }
 
+.dx-filter-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    flex-wrap: wrap;
+}
+
+.dx-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--dx-line);
+    background: var(--dx-card);
+    color: var(--dx-ink);
+    text-decoration: none;
+    font-size: .85rem;
+    transition: background .15s, border-color .15s;
+}
+
+.dx-nav-btn:hover {
+    background: #f1f3fa;
+    border-color: #d5d9ea;
+}
+
+.dx-nav-btn.is-disabled {
+    opacity: .4;
+    pointer-events: none;
+}
+
+.dx-period-input,
+.dx-period-select {
+    height: 30px;
+    padding: 0 .6rem;
+    border-radius: 8px;
+    border: 1px solid var(--dx-line);
+    background: var(--dx-card);
+    color: var(--dx-ink);
+    font-size: .8rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.dx-period-input:focus,
+.dx-period-select:focus {
+    outline: 2px solid rgba(79, 70, 229, .25);
+    border-color: #4f46e5;
+}
+
+.dx-week-jump {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    height: 30px;
+    padding: 0 .65rem;
+    border-radius: 8px;
+    border: 1px solid var(--dx-line);
+    background: var(--dx-card);
+    color: var(--dx-ink);
+    font-size: .8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dx-week-jump:hover {
+    background: #f1f3fa;
+}
+
+.dx-week-jump input[type="date"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+}
+
+.dx-range-form {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    flex-wrap: wrap;
+}
+
+.dx-range-sep {
+    font-size: .78rem;
+    color: var(--dx-muted);
+    font-weight: 600;
+}
+
+.dx-range-apply {
+    height: 30px;
+    padding: 0 .75rem;
+    display: inline-flex;
+    align-items: center;
+}
+
+.dx-now-link {
+    font-size: .76rem;
+    font-weight: 700;
+    color: #4f46e5;
+    text-decoration: none;
+    padding: .2rem .55rem;
+    border-radius: 99px;
+    background: rgba(79, 70, 229, .08);
+}
+
+.dx-now-link:hover {
+    background: rgba(79, 70, 229, .15);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .dx-seg a {
         transition: none;
@@ -1367,17 +1482,91 @@ a.dx-btn {
         </div>
     </section>
 
-    <!-- ===== Filter periode: Hari / Minggu / Bulan / Tahun ===== -->
+    <!-- ===== Filter periode: Hari / Minggu / Bulan / Tahun / Rentang ===== -->
     <?php if ($showFilter): ?>
     <nav class="dx-filter dx-rise" style="--i:<?= $animIndex++ ?>" aria-label="Filter periode">
         <div class="dx-seg" role="group">
-            <?php foreach (['day' => 'Hari', 'week' => 'Minggu', 'month' => 'Bulan', 'year' => 'Tahun'] as $k => $lbl): ?>
-            <a href="<?= esc(site_url('dashboard') . '?period=' . $k) ?>"
+            <?php foreach (['day' => 'Hari', 'week' => 'Minggu', 'month' => 'Bulan', 'year' => 'Tahun', 'custom' => 'Rentang'] as $k => $lbl): ?>
+            <?php
+                $tabUrl = $k === 'custom'
+                    ? site_url('dashboard') . '?period=custom&start=' . urlencode($periodInfo['start']) . '&end=' . urlencode($periodInfo['end'])
+                    : site_url('dashboard') . '?period=' . $k;
+            ?>
+            <a href="<?= esc($tabUrl) ?>"
                 class="<?= $periodInfo['key'] === $k ? 'on' : '' ?>"
                 <?= $periodInfo['key'] === $k ? 'aria-current="true"' : '' ?>><?= esc($lbl) ?></a>
             <?php endforeach; ?>
         </div>
-        <span class="dx-filter-range"><i class="bi bi-calendar-range"></i><?= esc($periodInfo['range_text']) ?></span>
+
+        <div class="dx-filter-controls">
+            <?php if ($periodInfo['key'] === 'custom'): ?>
+            <form method="get" action="<?= esc(site_url('dashboard')) ?>" class="dx-range-form">
+                <input type="hidden" name="period" value="custom">
+                <input type="date" name="start" class="dx-period-input"
+                    value="<?= esc($periodInfo['start']) ?>"
+                    max="<?= esc($periodInfo['today']) ?>"
+                    aria-label="Tanggal awal">
+                <span class="dx-range-sep">s/d</span>
+                <input type="date" name="end" class="dx-period-input"
+                    value="<?= esc($periodInfo['end']) ?>"
+                    max="<?= esc($periodInfo['today']) ?>"
+                    aria-label="Tanggal akhir">
+                <button type="submit" class="dx-btn dx-range-apply">Terapkan</button>
+            </form>
+            <?php else: ?>
+            <a href="<?= esc(site_url('dashboard') . '?period=' . $periodInfo['key'] . '&ref=' . $periodInfo['prev_ref']) ?>"
+                class="dx-nav-btn" title="Periode sebelumnya" aria-label="Periode sebelumnya">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+
+            <?php if ($periodInfo['key'] === 'year'): ?>
+            <?php
+                $selectedYear = (int) substr($periodInfo['ref'], 0, 4);
+                $maxYear      = (int) ($periodInfo['today_year'] ?? date('Y'));
+                $minYear      = min($selectedYear, $maxYear - 10);
+            ?>
+            <select class="dx-period-select" id="dxPeriodPicker" data-period="year" aria-label="Pilih tahun">
+                <?php for ($y = $maxYear; $y >= $minYear; $y--): ?>
+                <option value="<?= $y ?>-01-01" <?= $y === $selectedYear ? 'selected' : '' ?>><?= $y ?></option>
+                <?php endfor; ?>
+            </select>
+            <?php elseif ($periodInfo['key'] === 'month'): ?>
+            <input type="month" class="dx-period-input" id="dxPeriodPicker" data-period="month"
+                value="<?= esc(substr($periodInfo['ref'], 0, 7)) ?>"
+                max="<?= esc(substr($periodInfo['today'], 0, 7)) ?>"
+                aria-label="Pilih bulan">
+            <?php elseif ($periodInfo['key'] === 'day'): ?>
+            <input type="date" class="dx-period-input" id="dxPeriodPicker" data-period="day"
+                value="<?= esc($periodInfo['ref']) ?>"
+                max="<?= esc($periodInfo['today']) ?>"
+                aria-label="Pilih tanggal">
+            <?php else: ?>
+            <label class="dx-week-jump" title="Klik untuk memilih minggu lain">
+                <i class="bi bi-calendar-range"></i>
+                <span><?= esc($periodInfo['range_text']) ?></span>
+                <input type="date" id="dxPeriodPicker" data-period="week"
+                    value="<?= esc($periodInfo['ref']) ?>"
+                    max="<?= esc($periodInfo['today']) ?>"
+                    aria-label="Pilih tanggal dalam minggu">
+            </label>
+            <?php endif; ?>
+
+            <?php if ($periodInfo['can_next']): ?>
+            <a href="<?= esc(site_url('dashboard') . '?period=' . $periodInfo['key'] . '&ref=' . $periodInfo['next_ref']) ?>"
+                class="dx-nav-btn" title="Periode berikutnya" aria-label="Periode berikutnya">
+                <i class="bi bi-chevron-right"></i>
+            </a>
+            <?php else: ?>
+            <span class="dx-nav-btn is-disabled" aria-disabled="true" title="Periode terbaru">
+                <i class="bi bi-chevron-right"></i>
+            </span>
+            <?php endif; ?>
+
+            <?php if (! $periodInfo['is_current']): ?>
+            <a href="<?= esc(site_url('dashboard') . '?period=' . $periodInfo['key']) ?>" class="dx-now-link">Sekarang</a>
+            <?php endif; ?>
+            <?php endif; ?>
+        </div>
     </nav>
     <?php endif; ?>
 
@@ -2507,6 +2696,23 @@ foreach ($shortcuts as $group => $items):
     'use strict';
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const idNum = new Intl.NumberFormat('id-ID');
+
+    /* ---------- Pemilih periode (tahun/bulan/minggu/hari) ---------- */
+    const periodPicker = document.getElementById('dxPeriodPicker');
+    if (periodPicker) {
+        periodPicker.addEventListener('change', function() {
+            const p = periodPicker.dataset.period;
+            const v = periodPicker.value;
+            if (!p || !v) return;
+            const ref = p === 'month' ? v + '-01' : v;
+            const url = new URL(window.location.href);
+            url.searchParams.set('period', p);
+            url.searchParams.set('ref', ref);
+            url.searchParams.delete('start');
+            url.searchParams.delete('end');
+            window.location.href = url.toString();
+        });
+    }
 
     /* ---------- Format angka ---------- */
     function rupiah(v) {

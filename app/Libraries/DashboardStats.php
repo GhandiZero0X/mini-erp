@@ -49,23 +49,82 @@ class DashboardStats
         $topLimit = max(1, (int) ($opts['topLimit'] ?? 5));
 
         // Periode terpilih (whitelist). Nilai tak dikenal jatuh ke 'month'.
-        $key = (string) ($opts['period'] ?? 'month');
-        $key = isset(self::PERIODS[$key]) ? $key : 'month';
+        $rawKey   = (string) ($opts['period'] ?? 'month');
+        $isCustom = $rawKey === 'custom';
+        $key      = $isCustom ? 'custom' : (isset(self::PERIODS[$rawKey]) ? $rawKey : 'month');
 
-        $spec    = self::PERIODS[$key];
-        $unit    = $spec['unit'];
-        $buckets = $spec['buckets'];
-        $range   = $this->periodRange($unit); // ['start' => 'Y-m-d', 'end' => 'Y-m-d' (eksklusif)]
+        $todayRow = $this->db->query("SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS d")->getRowArray();
+        $todayStr = $todayRow['d'];
+        $days     = 0;
+        $spec     = self::PERIODS['month'];
+
+        if ($isCustom) {
+            $start = $this->parseYmd($opts['start'] ?? null) ?? (substr($todayStr, 0, 8) . '01');
+            $end   = $this->parseYmd($opts['end'] ?? null) ?? $todayStr;
+            if ($start > $end) {
+                [$start, $end] = [$end, $start];
+            }
+            $endExclusive = (new \DateTimeImmutable($end))->modify('+1 day')->format('Y-m-d');
+            $range        = ['start' => $start, 'end' => $endExclusive];
+            $days         = (int) (new \DateTimeImmutable($start))->diff(new \DateTimeImmutable($end))->days + 1;
+            $unit         = $days <= 62 ? 'day' : ($days <= 366 ? 'week' : 'month');
+            $unitName     = $unit === 'day' ? 'hari' : ($unit === 'week' ? 'minggu' : 'bulan');
+            $customText   = $this->customRangeText($start, $end);
+            $buckets      = 0;
+
+            $periodInfo = [
+                'key'         => 'custom',
+                'label'       => $customText,
+                'prev'        => 'periode sebelumnya',
+                'unit_name'   => $unitName,
+                'span'        => $customText,
+                'range_text'  => $customText,
+                'ref'         => $end,
+                'prev_ref'    => null,
+                'next_ref'    => null,
+                'can_next'    => false,
+                'is_current'  => false,
+                'start'       => $start,
+                'end'         => $end,
+                'today'       => $todayStr,
+                'today_year'  => (int) substr($todayStr, 0, 4),
+            ];
+        } else {
+            $spec         = self::PERIODS[$key];
+            $unit         = $spec['unit'];
+            $buckets      = $spec['buckets'];
+            $ref          = $this->parseYmd($opts['ref'] ?? null) ?? $todayStr;
+            $range        = $this->periodRange($unit, $ref); // ['start' => 'Y-m-d', 'end' => 'Y-m-d' (eksklusif)]
+            $currentRange = $this->periodRange($unit, $todayStr);
+            $isCurrent    = $range['start'] === $currentRange['start'];
+            $rangeText    = $this->rangeText($unit, $range);
+            $startDt      = new \DateTimeImmutable($range['start']);
+            $prevRef      = $startDt->modify('-1 ' . $unit)->format('Y-m-d');
+            $nextRef      = $startDt->modify('+1 ' . $unit)->format('Y-m-d');
+            $canNext      = $range['start'] < $currentRange['start'];
+            $endInclusive = (new \DateTimeImmutable($range['end']))->modify('-1 day')->format('Y-m-d');
+
+            $periodInfo = [
+                'key'         => $key,
+                'label'       => $isCurrent ? $spec['label'] : $this->pastPeriodLabel($key, $range['start']),
+                'prev'        => $isCurrent ? $spec['prev'] : 'periode sebelumnya',
+                'unit_name'   => $spec['unit_name'],
+                'span'        => $isCurrent ? $spec['span'] : $rangeText,
+                'range_text'  => $rangeText,
+                'ref'         => $range['start'],
+                'prev_ref'    => $prevRef,
+                'next_ref'    => $nextRef,
+                'can_next'    => $canNext,
+                'is_current'  => $isCurrent,
+                'start'       => $range['start'],
+                'end'         => $endInclusive,
+                'today'       => $todayStr,
+                'today_year'  => (int) substr($todayStr, 0, 4),
+            ];
+        }
 
         $out = [
-            'periodInfo'    => [
-                'key'        => $key,
-                'label'      => $spec['label'],
-                'prev'       => $spec['prev'],
-                'unit_name'  => $spec['unit_name'],
-                'span'       => $spec['span'],
-                'range_text' => $this->rangeText($unit, $range),
-            ],
+            'periodInfo'    => $periodInfo,
             'kpi'           => [],
             'trend'         => null,
             'topProducts'   => [],
@@ -90,30 +149,65 @@ class DashboardStats
             'puSuppliers'   => [],
         ];
 
-        // ---- Tren N periode terakhir + riwayat historis untuk geser/zoom grafik ----
-        $history  = $spec['history'];
-        $sales    = ! empty($can['sales'])
-            ? $this->series('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $unit, $history)
-            : null;
-        $purchase = ! empty($can['purchase'])
-            ? $this->series('purchase_orders', 'po_date', "t.status = 'Approved'", $unit, $history)
-            : null;
+        // ---- Tren periode + KPI penjualan/pembelian ----
+        if ($isCustom) {
+            $sales    = ! empty($can['sales'])
+                ? $this->seriesRange('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $unit, $range['start'], $range['end'])
+                : null;
+            $purchase = ! empty($can['purchase'])
+                ? $this->seriesRange('purchase_orders', 'po_date', "t.status = 'Approved'", $unit, $range['start'], $range['end'])
+                : null;
 
-        $base = $sales ?? $purchase;
-        if ($base !== null) {
-            $out['trend'] = [
-                'labels'   => array_column($base, 'label'),
-                'sales'    => $sales !== null ? array_column($sales, 'total') : null,
-                'purchase' => $purchase !== null ? array_column($purchase, 'total') : null,
-                'window'   => $buckets,
-            ];
-        }
+            $base = $sales ?? $purchase;
+            if ($base !== null) {
+                $out['trend'] = [
+                    'labels'   => array_column($base, 'label'),
+                    'sales'    => $sales !== null ? array_column($sales, 'total') : null,
+                    'purchase' => $purchase !== null ? array_column($purchase, 'total') : null,
+                    'window'   => count($base),
+                ];
+            }
 
-        if ($sales !== null) {
-            [$out['kpi']['sales'], $out['kpi']['sales_delta']] = $this->currentAndDelta($sales);
-        }
-        if ($purchase !== null) {
-            [$out['kpi']['purchase'], $out['kpi']['purchase_delta']] = $this->currentAndDelta($purchase);
+            $prevStart = (new \DateTimeImmutable($range['start']))->modify('-' . $days . ' days')->format('Y-m-d');
+            $prevRange = ['start' => $prevStart, 'end' => $range['start']];
+
+            if (! empty($can['sales'])) {
+                $cur  = $this->periodTotal('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $range);
+                $prev = $this->periodTotal('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $prevRange);
+                $out['kpi']['sales']       = $cur;
+                $out['kpi']['sales_delta'] = $prev > 0 ? round(($cur - $prev) / $prev * 100, 1) : null;
+            }
+            if (! empty($can['purchase'])) {
+                $cur  = $this->periodTotal('purchase_orders', 'po_date', "t.status = 'Approved'", $range);
+                $prev = $this->periodTotal('purchase_orders', 'po_date', "t.status = 'Approved'", $prevRange);
+                $out['kpi']['purchase']       = $cur;
+                $out['kpi']['purchase_delta'] = $prev > 0 ? round(($cur - $prev) / $prev * 100, 1) : null;
+            }
+        } else {
+            $history  = $spec['history'];
+            $sales    = ! empty($can['sales'])
+                ? $this->series('sales_orders', 'so_date', "t.status <> 'Dibatalkan'", $unit, $history, $periodInfo['ref'])
+                : null;
+            $purchase = ! empty($can['purchase'])
+                ? $this->series('purchase_orders', 'po_date', "t.status = 'Approved'", $unit, $history, $periodInfo['ref'])
+                : null;
+
+            $base = $sales ?? $purchase;
+            if ($base !== null) {
+                $out['trend'] = [
+                    'labels'   => array_column($base, 'label'),
+                    'sales'    => $sales !== null ? array_column($sales, 'total') : null,
+                    'purchase' => $purchase !== null ? array_column($purchase, 'total') : null,
+                    'window'   => $buckets,
+                ];
+            }
+
+            if ($sales !== null) {
+                [$out['kpi']['sales'], $out['kpi']['sales_delta']] = $this->currentAndDelta($sales);
+            }
+            if ($purchase !== null) {
+                [$out['kpi']['purchase'], $out['kpi']['purchase_delta']] = $this->currentAndDelta($purchase);
+            }
         }
 
         // ---- Hitungan sederhana ----
@@ -178,8 +272,8 @@ class DashboardStats
             $tot                   = $this->movementTotals($range);
             $out['kpi']['wh_in']   = $tot['qty_in'];
             $out['kpi']['wh_out']  = $tot['qty_out'];
-            $out['whFlow']         = $this->movementFlow($unit, $buckets);
-            $out['whMovements']         = $this->recentMovements(10);
+            $out['whFlow']         = $this->movementFlow($unit, $buckets > 0 ? $buckets : 14);
+            $out['whMovements']    = $this->recentMovements(10);
         }
 
         // ---- Panel Sales ----
@@ -228,18 +322,18 @@ class DashboardStats
     }
 
     /**
-     * Total per periode untuk $buckets periode terakhir (hari/minggu/bulan/tahun). generate_series
-     * memastikan periode tanpa transaksi tetap muncul dengan nilai 0 (garis grafik tidak bolong).
+     * Total per periode untuk $buckets periode terakhir hingga $anchorYmd (hari/minggu/bulan/tahun).
+     * generate_series memastikan periode tanpa transaksi tetap muncul dengan nilai 0 (garis grafik tidak bolong).
      * $table/$dateCol/$statusCond/$unit/$buckets adalah konstanta internal, BUKAN input pengguna.
      */
-    private function series(string $table, string $dateCol, string $statusCond, string $unit, int $buckets): array
+    private function series(string $table, string $dateCol, string $statusCond, string $unit, int $buckets, string $anchorYmd): array
     {
         $back = $buckets - 1;
         $sql  = "SELECT to_char(m.bucket, 'YYYY-MM-DD') AS d,
                         COALESCE(SUM(t.total_amount), 0) AS total
                    FROM generate_series(
-                            date_trunc('{$unit}', CURRENT_DATE) - (interval '1 {$unit}' * {$back}),
-                            date_trunc('{$unit}', CURRENT_DATE),
+                            date_trunc('{$unit}', ?::date) - (interval '1 {$unit}' * {$back}),
+                            date_trunc('{$unit}', ?::date),
                             interval '1 {$unit}') AS m(bucket)
               LEFT JOIN {$table} t
                      ON t.{$dateCol} >= m.bucket
@@ -249,7 +343,7 @@ class DashboardStats
                ORDER BY m.bucket";
 
         $rows = [];
-        foreach ($this->db->query($sql)->getResultArray() as $r) {
+        foreach ($this->db->query($sql, [$anchorYmd, $anchorYmd])->getResultArray() as $r) {
             $rows[] = [
                 'label' => $this->bucketLabel($r['d'], $unit),
                 'total' => (float) $r['total'],
@@ -257,6 +351,51 @@ class DashboardStats
         }
 
         return $rows;
+    }
+
+    /** Total per periode dalam rentang kustom [$startYmd, $endExclusive). */
+    private function seriesRange(string $table, string $dateCol, string $statusCond, string $unit, string $startYmd, string $endExclusive): array
+    {
+        $endInclusive = (new \DateTimeImmutable($endExclusive))->modify('-1 day')->format('Y-m-d');
+        $sql          = "SELECT to_char(m.bucket, 'YYYY-MM-DD') AS d,
+                                COALESCE(SUM(t.total_amount), 0) AS total
+                           FROM generate_series(
+                                    date_trunc('{$unit}', ?::date),
+                                    date_trunc('{$unit}', ?::date),
+                                    interval '1 {$unit}') AS m(bucket)
+                      LEFT JOIN {$table} t
+                             ON t.{$dateCol} >= m.bucket
+                            AND t.{$dateCol} <  m.bucket + interval '1 {$unit}'
+                            AND t.{$dateCol} >= ?::date
+                            AND t.{$dateCol} <  ?::date
+                            AND {$statusCond}
+                       GROUP BY m.bucket
+                       ORDER BY m.bucket";
+
+        $rows = [];
+        foreach ($this->db->query($sql, [$startYmd, $endInclusive, $startYmd, $endExclusive])->getResultArray() as $r) {
+            $rows[] = [
+                'label' => $this->bucketLabel($r['d'], $unit),
+                'total' => (float) $r['total'],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** Total nilai transaksi dalam rentang [$range['start'], $range['end']). */
+    private function periodTotal(string $table, string $dateCol, string $statusCond, array $range): float
+    {
+        $row = $this->db->query(
+            "SELECT COALESCE(SUM(t.total_amount), 0) AS total
+               FROM {$table} t
+              WHERE t.{$dateCol} >= ?::date
+                AND t.{$dateCol} <  ?::date
+                AND {$statusCond}",
+            [$range['start'], $range['end']]
+        )->getRowArray();
+
+        return (float) ($row['total'] ?? 0);
     }
 
     /** Label sumbu-x: hari "26 Nov", minggu "23-29 Nov" / "30 Nov-6 Des", bulan "Nov 26", tahun "2026". */
@@ -290,19 +429,60 @@ class DashboardStats
     }
 
     /**
-     * Rentang periode berjalan (tanggal mulai & akhir EKSKLUSIF) dihitung oleh PostgreSQL,
-     * supaya konsisten dengan CURRENT_DATE / zona waktu sesi yang dipakai query lain.
+     * Rentang periode berdasarkan tanggal acuan (tanggal mulai & akhir EKSKLUSIF) dihitung oleh PostgreSQL.
      *
      * @return array{start: string, end: string}
      */
-    private function periodRange(string $unit): array
+    private function periodRange(string $unit, string $anchorYmd): array
     {
         $r = $this->db->query(
-            "SELECT to_char(date_trunc('{$unit}', CURRENT_DATE), 'YYYY-MM-DD')                         AS s,
-                    to_char(date_trunc('{$unit}', CURRENT_DATE) + interval '1 {$unit}', 'YYYY-MM-DD') AS e"
+            "SELECT to_char(date_trunc('{$unit}', ?::date), 'YYYY-MM-DD')                         AS s,
+                    to_char(date_trunc('{$unit}', ?::date) + interval '1 {$unit}', 'YYYY-MM-DD') AS e",
+            [$anchorYmd, $anchorYmd]
         )->getRowArray();
 
         return ['start' => $r['s'], 'end' => $r['e']];
+    }
+
+    /** Validasi format YYYY-MM-DD. */
+    private function parseYmd(?string $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $dt = \DateTimeImmutable::createFromFormat('Y-m-d', $value);
+        if ($dt === false || $dt->format('Y-m-d') !== $value) {
+            return null;
+        }
+
+        return $value;
+    }
+
+    /** Label singkat untuk kartu KPI ketika melihat periode lampau. */
+    private function pastPeriodLabel(string $key, string $startYmd): string
+    {
+        $dt = new \DateTimeImmutable($startYmd);
+
+        return match ($key) {
+            'day'   => (int) $dt->format('j') . ' ' . self::MONTHS[(int) $dt->format('n') - 1] . ' ' . $dt->format('Y'),
+            'week'  => $this->weekRangeLabel($startYmd),
+            'month' => self::MONTHS[(int) $dt->format('n') - 1] . ' ' . $dt->format('Y'),
+            default => $dt->format('Y'),
+        };
+    }
+
+    /** Teks rentang kustom untuk ditampilkan di UI, mis. "1 Okt - 30 Nov 2026". */
+    private function customRangeText(string $startYmd, string $endYmd): string
+    {
+        $s   = new \DateTimeImmutable($startYmd);
+        $e   = new \DateTimeImmutable($endYmd);
+        $fmt = static fn (\DateTimeImmutable $d): string => (int) $d->format('j') . ' ' . self::MONTHS[(int) $d->format('n') - 1];
+
+        if ($s->format('Y') === $e->format('Y')) {
+            return $fmt($s) . ' - ' . $fmt($e) . ' ' . $e->format('Y');
+        }
+
+        return $fmt($s) . ' ' . $s->format('Y') . ' - ' . $fmt($e) . ' ' . $e->format('Y');
     }
 
     /** Teks rentang untuk ditampilkan di UI, mis. "26 Nov 2026", "23 Nov - 29 Nov 2026", "November 2026", "2026". */

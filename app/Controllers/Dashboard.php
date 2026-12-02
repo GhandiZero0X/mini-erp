@@ -76,14 +76,20 @@ class Dashboard extends BaseController
             ];
         }
 
-        // Filter periode: ?period=day|week|month|year. Nilai lain/kosong -> month (divalidasi di DashboardStats).
+        // Filter periode: ?period=day|week|month|year|custom, plus opsional ?ref=YYYY-MM-DD atau ?start=...&end=...
         $period = (string) $this->request->getGet('period');
+        $ref    = (string) $this->request->getGet('ref');
+        $start  = (string) $this->request->getGet('start');
+        $end    = (string) $this->request->getGet('end');
 
         // Query statistik hanya dijalankan untuk widget yang diizinkan.
         // BARU: Manajer melihat 10 produk terlaris, peran lain tetap 5.
         $stats = (new DashboardStats())->collect($can, [
             'topLimit' => $isManager ? 10 : 5,
             'period'   => $period,
+            'ref'      => $ref,
+            'start'    => $start,
+            'end'      => $end,
         ]);
 
         return view('dashboard/index', [
