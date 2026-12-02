@@ -60,14 +60,16 @@ $routes->group('units', ['filter' => 'auth:units,W'], static function ($routes) 
     $routes->post('(:num)/delete', 'Units::delete/$1');
 });
 
-// Master Role: hanya Admin (fitur 'roles', level W). Selain Admin -> VR-17.
+// Master Role & Hak Akses: hanya Admin (fitur 'roles', level W). Selain Admin -> VR-17.
 $routes->group('roles', ['filter' => 'auth:roles,W'], static function ($routes) {
-    $routes->get('',               'RoleController::index');     // GET  /roles                 daftar
-    $routes->get('new',            'RoleController::new');       // GET  /roles/new             form tambah
-    $routes->post('create',        'RoleController::create');    // POST /roles/create          simpan baru
-    $routes->get('(:num)/edit',    'RoleController::edit/$1');   // GET  /roles/5/edit          form ubah
-    $routes->post('(:num)/update', 'RoleController::update/$1'); // POST /roles/5/update        simpan perubahan
-    $routes->post('(:num)/delete', 'RoleController::delete/$1'); // POST /roles/5/delete        hapus
+    $routes->get('',                    'RoleController::index');           // GET  /roles                 daftar
+    $routes->get('new',                 'RoleController::new');             // GET  /roles/new             form tambah
+    $routes->post('create',             'RoleController::create');          // POST /roles/create          simpan baru
+    $routes->get('(:num)/edit',         'RoleController::edit/$1');         // GET  /roles/5/edit          form ubah
+    $routes->post('(:num)/update',      'RoleController::update/$1');       // POST /roles/5/update        simpan perubahan
+    $routes->post('(:num)/delete',      'RoleController::delete/$1');       // POST /roles/5/delete        hapus
+    $routes->get('(:num)/permissions',  'RoleController::permissions/$1');  // GET  /roles/5/permissions   matriks hak akses
+    $routes->post('(:num)/permissions', 'RoleController::savePermissions/$1'); // POST /roles/5/permissions simpan hak akses
 });
 
 // UC-04 Produk (Master Data). Admin = ubah (W), Purchasing & Sales = hanya lihat (R).

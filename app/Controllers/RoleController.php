@@ -8,14 +8,6 @@ use CodeIgniter\HTTP\RedirectResponse;
 use RuntimeException;
 use Throwable;
 
-/**
- * Master Role (CRUD).
- * - Hanya Admin (fitur 'roles' di Config\Auth::$permissions; menu juga hanya tampil untuk Admin).
- * - Kode role: huruf kecil, angka, underscore, diawali huruf; unik; tidak bisa diubah setelah dibuat.
- * - Role bawaan (admin, purchasing, gudang, sales, manajer) tidak boleh dihapus.
- * - Role yang masih dipakai pengguna tidak boleh dihapus (FK users.role_id = RESTRICT).
- * - Setiap tambah / ubah / hapus dicatat ke master_logs dalam transaksi yang sama.
- */
 class RoleController extends BaseController
 {
     private const PER_PAGE = 10;
@@ -32,7 +24,6 @@ class RoleController extends BaseController
         return (int) (auth_user()['id'] ?? 0);
     }
 
-    /** Fitur 'roles' di Config\Auth::$permissions: hanya Admin (W). Peran lain = ditolak. */
     private function canManage(): bool
     {
         $roleCode = auth_user()['role_code'] ?? null;
@@ -40,7 +31,6 @@ class RoleController extends BaseController
         return config('Auth')->allows($roleCode, 'roles', 'W');
     }
 
-    /** Tolak akses jika bukan Admin (pesan VR-17). Mengembalikan redirect, atau null jika boleh. */
     private function guard(): ?RedirectResponse
     {
         if (! $this->canManage()) {
@@ -157,7 +147,8 @@ class RoleController extends BaseController
                 ->with('error', 'Role gagal disimpan. Silakan coba lagi.');
         }
 
-        return $this->toIndex()->with('success', "Role \"{$input['name']}\" berhasil ditambahkan.");
+        return redirect()->to(site_url("roles/{$id}/permissions"))
+            ->with('success', "Role \"{$input['name']}\" berhasil dibuat. Silakan centang modul yang diizinkan untuk role ini.");
     }
 
     // ----------------------------------------------------------------- UBAH
@@ -172,7 +163,6 @@ class RoleController extends BaseController
             return $this->toIndex()->with('error', 'Role tidak ditemukan.');
         }
 
-        // Hanya nama yang boleh diubah; kode dikunci.
         $input = ['name' => trim((string) $this->request->getPost('name'))];
 
         $errors = $this->validateInput($input, $role);
@@ -199,7 +189,7 @@ class RoleController extends BaseController
                 'role',
                 $id,
                 "{$role['code']} - {$input['name']}",
-                'update',
+                MasterLogger::UPDATE,
                 $old,
                 $new,
                 $this->currentUserId(),
@@ -242,6 +232,8 @@ class RoleController extends BaseController
             );
         }
 
+        $oldPerms = $this->roles->getPermissions($id);
+
         $db = db_connect();
         $db->transBegin();
 
@@ -252,8 +244,12 @@ class RoleController extends BaseController
                 'role',
                 $id,
                 "{$role['code']} - {$role['name']}",
-                'delete',
-                ['code' => $role['code'], 'name' => $role['name']],
+                MasterLogger::DELETE,
+                [
+                    'code'        => $role['code'],
+                    'name'        => $role['name'],
+                    'permissions' => $oldPerms,
+                ],
                 null,
                 $this->currentUserId(),
                 'app'
@@ -270,13 +266,107 @@ class RoleController extends BaseController
         return $this->toIndex()->with('success', "Role \"{$role['name']}\" berhasil dihapus.");
     }
 
+    // ------------------------------------------------------------ HAK AKSES
+    /** GET /roles/{id}/permissions */
+    public function permissions(int $id)
+    {
+        if ($deny = $this->guard()) {
+            return $deny;
+        }
+
+        $role = $this->roles->find($id);
+        if (! $role) {
+            return $this->toIndex()->with('error', 'Role tidak ditemukan.');
+        }
+
+        return view('roles/permissions', [
+            'title'          => 'Atur Hak Akses - ' . $role['name'],
+            'role'           => $role,
+            'catalog'        => config('Auth')->featureCatalog,
+            'currentPerms'   => $this->roles->getPermissions($id),
+            'lockedFeatures' => $role['code'] === 'admin' ? ['roles', 'users'] : [],
+        ]);
+    }
+
+    /** POST /roles/{id}/permissions */
+    public function savePermissions(int $id)
+    {
+        if ($deny = $this->guard()) {
+            return $deny;
+        }
+
+        $role = $this->roles->find($id);
+        if (! $role) {
+            return $this->toIndex()->with('error', 'Role tidak ditemukan.');
+        }
+
+        $posted  = (array) ($this->request->getPost('perms') ?? []);
+        $catalog = config('Auth')->featureCatalog;
+
+        $normalized = [];
+        foreach ($catalog as $features) {
+            foreach ($features as $feature => $meta) {
+                $allowedLevels = $meta['levels'];
+                $sel           = $posted[$feature] ?? [];
+                if (! is_array($sel)) {
+                    continue;
+                }
+
+                $hasW = in_array('W', $allowedLevels, true) && ! empty($sel['W']);
+                $hasR = in_array('R', $allowedLevels, true) && ! empty($sel['R']);
+
+                if ($hasW) {
+                    $normalized[$feature] = 'W';
+                } elseif ($hasR) {
+                    $normalized[$feature] = 'R';
+                }
+            }
+        }
+
+        if ($role['code'] === 'admin') {
+            $normalized['roles'] = 'W';
+            $normalized['users'] = 'W';
+        }
+
+        ksort($normalized);
+        $oldPerms = $this->roles->getPermissions($id);
+        ksort($oldPerms);
+
+        if ($normalized === $oldPerms) {
+            return $this->toIndex()->with('success', "Tidak ada perubahan hak akses untuk role \"{$role['name']}\".");
+        }
+
+        $db = db_connect();
+        $db->transBegin();
+
+        try {
+            $this->roles->syncPermissions($id, $normalized);
+
+            (new MasterLogger($db))->log(
+                'role_permission',
+                $id,
+                "{$role['code']} - {$role['name']}",
+                MasterLogger::UPDATE,
+                $oldPerms,
+                $normalized,
+                $this->currentUserId(),
+                'app'
+            );
+
+            $db->transCommit();
+            config('Auth')->clearPermissionCache();
+        } catch (Throwable $e) {
+            $db->transRollback();
+            log_message('error', '[RolePermission] gagal menyimpan: ' . $e->getMessage());
+
+            return redirect()->to(site_url("roles/{$id}/permissions"))
+                ->with('error', 'Hak akses gagal disimpan. Silakan coba lagi.');
+        }
+
+        return $this->toIndex()->with('success', "Hak akses role \"{$role['name']}\" berhasil diperbarui.");
+    }
+
     // ------------------------------------------------------------- VALIDASI
-    /**
-     * @param array      $input    data yang sudah di-trim
-     * @param array|null $existing baris role saat ini (null = mode tambah)
-     *
-     * @return array<string,string> pesan error per field (kosong jika valid)
-     */
     private function validateInput(array $input, ?array $existing): array
     {
         $isCreate = $existing === null;

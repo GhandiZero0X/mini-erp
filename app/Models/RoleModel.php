@@ -10,12 +10,8 @@ class RoleModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $allowedFields = ['code', 'name'];
-    protected $useTimestamps = false; // tabel roles memang tidak punya created_at / updated_at
+    protected $useTimestamps = false;
 
-    /**
-     * Role bawaan dari RoleSeeder. Kodenya dipakai di matriks hak akses (Config\Auth)
-     * dan seeder, jadi role ini tidak boleh dihapus (nama tampilannya masih boleh diubah).
-     */
     public const PROTECTED_CODES = ['admin', 'purchasing', 'gudang', 'sales', 'manajer'];
 
     public static function isProtected(string $code): bool
@@ -43,13 +39,17 @@ class RoleModel extends Model
         return $row['code'] ?? null;
     }
 
-    /**
-     * Menyiapkan query daftar role + jumlah pengguna yang memakainya (kolom user_count).
-     */
+    /** Query daftar role + jumlah pengguna + jumlah hak akses modul aktif. */
     public function listWithUserCount(?string $search = null): static
     {
-        $this->select('roles.id, roles.code, roles.name, COUNT(users.id) AS user_count')
+        $this->select(
+            'roles.id, roles.code, roles.name,
+             COUNT(DISTINCT users.id) AS user_count,
+             COUNT(DISTINCT role_permissions.id) AS perm_count',
+            false
+        )
             ->join('users', 'users.role_id = roles.id', 'left')
+            ->join('role_permissions', 'role_permissions.role_id = roles.id', 'left')
             ->groupBy('roles.id, roles.code, roles.name')
             ->orderBy('roles.id', 'ASC');
 
@@ -63,7 +63,6 @@ class RoleModel extends Model
         return $this;
     }
 
-    /** Kode sudah dipakai? (kode selalu disimpan huruf kecil) */
     public function codeExists(string $code): bool
     {
         return $this->db
@@ -71,7 +70,6 @@ class RoleModel extends Model
             ->getRowArray() !== null;
     }
 
-    /** Nama sudah dipakai role lain? (tanpa membedakan huruf besar/kecil) */
     public function nameExists(string $name, int $ignoreId = 0): bool
     {
         return $this->db
@@ -79,9 +77,47 @@ class RoleModel extends Model
             ->getRowArray() !== null;
     }
 
-    /** Jumlah pengguna yang memakai role ini. */
     public function countUsers(int $roleId): int
     {
         return (int) $this->db->table('users')->where('role_id', $roleId)->countAllResults();
+    }
+
+    /** Ambil map hak akses milik satu role: ['feature_key' => 'R'|'W', ...] */
+    public function getPermissions(int $roleId): array
+    {
+        $rows = $this->db->table('role_permissions')
+            ->select('feature, level')
+            ->where('role_id', $roleId)
+            ->orderBy('feature', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $map = [];
+        foreach ($rows as $r) {
+            $map[$r['feature']] = $r['level'];
+        }
+
+        return $map;
+    }
+
+    /** Simpan ulang seluruh hak akses untuk satu role. */
+    public function syncPermissions(int $roleId, array $permissions): void
+    {
+        $this->db->table('role_permissions')->where('role_id', $roleId)->delete();
+
+        if ($permissions === []) {
+            return;
+        }
+
+        $batch = [];
+        foreach ($permissions as $feature => $level) {
+            $batch[] = [
+                'role_id' => $roleId,
+                'feature' => $feature,
+                'level'   => $level,
+            ];
+        }
+
+        $this->db->table('role_permissions')->insertBatch($batch);
     }
 }

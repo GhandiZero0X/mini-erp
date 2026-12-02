@@ -15,7 +15,6 @@ $err    = static fn (string $f): ?string => $errors[$f] ?? null;
 <?= $this->section('content') ?>
 
 <style>
-/* Prefiks "rof-" */
 .rof-head {
     position: relative;
     overflow: hidden;
@@ -111,7 +110,6 @@ $err    = static fn (string $f): ?string => $errors[$f] ?? null;
                 <label for="code" class="form-label">Kode Role <?php if (! $isEdit): ?><span
                         class="rof-req">*</span><?php endif; ?></label>
                 <?php if ($isEdit): ?>
-                <!-- Kode dikunci: dipakai sebagai pengenal tetap pada hak akses -->
                 <input type="text" id="code" class="form-control rof-code" value="<?= esc($role['code'], 'attr') ?>"
                     disabled>
                 <div class="form-text">Kode dikunci karena dipakai sebagai pengenal tetap role pada hak akses.</div>

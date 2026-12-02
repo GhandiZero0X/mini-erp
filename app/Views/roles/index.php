@@ -1,7 +1,7 @@
 <?php
 /**
  * Master Role (daftar). Hanya Admin.
- * @var array $rows       baris role + user_count
+ * @var array $rows       baris role + user_count + perm_count
  * @var \CodeIgniter\Pager\Pager|null $pager
  * @var bool $canWrite
  * @var string $search
@@ -12,14 +12,13 @@ $perPage = $pager ? ((int) $pager->getPerPage() ?: 10) : 10;
 $page    = $pager ? $pager->getCurrentPage() : 1;
 $offset  = ($page - 1) * $perPage;
 $total   = max($pager ? (int) $pager->getTotal() : 0, $offset + count($rows));
-$colspan = $canWrite ? 5 : 4;
+$colspan = $canWrite ? 6 : 5;
 ?>
 <?= $this->extend('layouts/main') ?>
 
 <?= $this->section('content') ?>
 
 <style>
-/* Prefiks "rol-" */
 .rol-head {
     position: relative;
     overflow: hidden;
@@ -82,7 +81,6 @@ $colspan = $canWrite ? 5 : 4;
     transform: translateY(-1px);
 }
 
-/* ---------- Toolbar ---------- */
 .rol-bar {
     display: flex;
     flex-wrap: wrap;
@@ -145,7 +143,6 @@ $colspan = $canWrite ? 5 : 4;
     overflow-wrap: anywhere;
 }
 
-/* ---------- Tabel ---------- */
 .rol-table td {
     vertical-align: middle;
 }
@@ -168,7 +165,12 @@ $colspan = $canWrite ? 5 : 4;
     border: 1px solid var(--app-line);
 }
 
-/* Tombol aksi berikon */
+.rol-badge.is-perm {
+    background: #eef0ff;
+    color: #4338ca;
+    border-color: #d6d9f5;
+}
+
 .rol-act {
     display: inline-grid;
     place-items: center;
@@ -180,11 +182,22 @@ $colspan = $canWrite ? 5 : 4;
     background: #f1f3f9;
     color: #475069;
     font-size: .95rem;
+    text-decoration: none;
     transition: background .15s ease, color .15s ease, transform .15s ease;
 }
 
 .rol-act:hover {
     transform: translateY(-1px);
+}
+
+.rol-act.is-perm {
+    background: #eef0ff;
+    color: #4338ca;
+}
+
+.rol-act.is-perm:hover {
+    background: #4338ca;
+    color: #fff;
 }
 
 .rol-act.is-edit:hover {
@@ -202,7 +215,6 @@ $colspan = $canWrite ? 5 : 4;
     outline-offset: 2px;
 }
 
-/* ---------- Kosong ---------- */
 .rol-empty {
     padding: 3.2rem 1rem;
     text-align: center;
@@ -232,7 +244,6 @@ $colspan = $canWrite ? 5 : 4;
     margin-bottom: 1rem;
 }
 
-/* ---------- Modal hapus ---------- */
 .rol-del-ico {
     width: 56px;
     height: 56px;
@@ -254,7 +265,6 @@ $colspan = $canWrite ? 5 : 4;
     overflow-wrap: anywhere;
 }
 
-/* ---------- Ponsel: baris tabel menjadi kartu ---------- */
 @media (max-width: 767.98px) {
     .rol-head {
         padding: 1.1rem;
@@ -310,15 +320,6 @@ $colspan = $canWrite ? 5 : 4;
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-    .rol-act,
-    .rol-head .btn-light {
-        transition: none;
-    }
-}
-
-/* Kode role */
 .rol-code {
     display: inline-block;
     min-width: 54px;
@@ -344,7 +345,6 @@ $colspan = $canWrite ? 5 : 4;
     color: #475069;
 }
 
-/* Penanda role bawaan & catatan hak akses */
 .rol-core {
     display: inline-block;
     margin-left: .5rem;
@@ -365,13 +365,12 @@ $colspan = $canWrite ? 5 : 4;
 }
 </style>
 
-<!-- Header halaman -->
 <div class="rol-head d-flex flex-wrap justify-content-between align-items-center gap-3">
     <div class="d-flex align-items-center gap-3">
         <span class="rol-head-ico" aria-hidden="true"><i class="bi bi-shield-lock"></i></span>
         <div>
-            <h2>Role Pengguna</h2>
-            <p>Kelola peran (Admin, Gudang, Sales, dan lainnya) yang dipakai pada akun pengguna.</p>
+            <h2>Role &amp; Hak Akses</h2>
+            <p>Kelola peran pengguna serta atur modul dan izin aksi untuk setiap role.</p>
         </div>
     </div>
 
@@ -386,12 +385,12 @@ $colspan = $canWrite ? 5 : 4;
 
 <div class="alert alert-info rol-note py-2 mb-3" role="note">
     <i class="bi bi-info-circle me-1"></i>
-    Hak akses menu tiap role ditetapkan di konfigurasi aplikasi. Role baru hanya dapat membuka Beranda
-    sampai hak aksesnya ditambahkan.
+    Klik ikon kunci (<i class="bi bi-key"></i>) pada kolom <strong>Aksi</strong> untuk mengatur modul apa saja yang
+    dapat
+    dilihat atau dikelola oleh masing-masing role.
 </div>
 
 <div class="card overflow-hidden">
-    <!-- Toolbar & Pencarian -->
     <div class="rol-bar">
         <form method="get" action="<?= site_url('roles') ?>" class="rol-search">
             <label class="rol-search-field mb-0">
@@ -416,17 +415,17 @@ $colspan = $canWrite ? 5 : 4;
         <?php endif; ?>
     </div>
 
-    <!-- Tabel Data -->
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 rol-table">
             <thead>
                 <tr>
                     <th style="width: 70px;" class="text-center">No</th>
-                    <th style="width: 190px;">Kode</th>
+                    <th style="width: 170px;">Kode</th>
                     <th>Nama Role</th>
-                    <th class="text-center" style="width: 180px;">Dipakai Pengguna</th>
+                    <th class="text-center" style="width: 170px;">Izin Modul</th>
+                    <th class="text-center" style="width: 170px;">Dipakai Pengguna</th>
                     <?php if ($canWrite): ?>
-                    <th class="text-end" style="width: 110px;">Aksi</th>
+                    <th class="text-end" style="width: 145px;">Aksi</th>
                     <?php endif; ?>
                 </tr>
             </thead>
@@ -439,8 +438,8 @@ $colspan = $canWrite ? 5 : 4;
                                     class="bi <?= $search !== '' ? 'bi-search' : 'bi-shield-lock' ?>"></i></div>
                             <?php if ($search !== ''): ?>
                             <h3>Role tidak ditemukan</h3>
-                            <p>Tidak ada role yang cocok dengan &ldquo;<?= esc($search) ?>&rdquo;. Coba kata kunci
-                                lain.</p>
+                            <p>Tidak ada role yang cocok dengan &ldquo;<?= esc($search) ?>&rdquo;. Coba kata kunci lain.
+                            </p>
                             <a href="<?= site_url('roles') ?>" class="btn btn-outline-secondary btn-sm">Reset
                                 pencarian</a>
                             <?php else: ?>
@@ -463,6 +462,7 @@ $colspan = $canWrite ? 5 : 4;
                     foreach ($rows as $row):
                         $no++;
                         $used     = (int) $row['user_count'];
+                        $permCnt  = (int) ($row['perm_count'] ?? 0);
                         $isCore   = in_array($row['code'], $protected, true);
                         $locked   = $isCore || $used > 0;
                         $delTitle = $isCore
@@ -477,6 +477,11 @@ $colspan = $canWrite ? 5 : 4;
                             <?php if ($isCore): ?><span class="rol-core">Bawaan</span><?php endif; ?>
                         </div>
                     </td>
+                    <td class="text-center" data-th="Izin Modul">
+                        <span class="rol-badge is-perm">
+                            <i class="bi bi-shield-check"></i> <?= $permCnt ?> Fitur
+                        </span>
+                    </td>
                     <td class="text-center" data-th="Dipakai Pengguna">
                         <span class="rol-badge">
                             <i class="bi bi-people"></i> <?= $used ?> Pengguna
@@ -484,8 +489,12 @@ $colspan = $canWrite ? 5 : 4;
                     </td>
                     <?php if ($canWrite): ?>
                     <td class="text-end text-nowrap rol-td-act">
+                        <a href="<?= site_url('roles/' . $row['id'] . '/permissions') ?>" class="rol-act is-perm"
+                            title="Atur hak akses role" aria-label="Atur hak akses <?= esc($row['name'], 'attr') ?>">
+                            <i class="bi bi-key"></i>
+                        </a>
                         <a href="<?= site_url('roles/' . $row['id'] . '/edit') ?>" class="rol-act is-edit"
-                            title="Ubah role" aria-label="Ubah <?= esc($row['name'], 'attr') ?>">
+                            title="Ubah nama role" aria-label="Ubah <?= esc($row['name'], 'attr') ?>">
                             <i class="bi bi-pencil-square"></i>
                         </a>
                         <button type="button" class="rol-act is-del" data-bs-toggle="modal"
@@ -513,7 +522,6 @@ $colspan = $canWrite ? 5 : 4;
 </div>
 
 <?php if ($canWrite): ?>
-<!-- Modal Konfirmasi Hapus -->
 <div class="modal fade" id="deleteRoleModal" tabindex="-1" aria-labelledby="deleteRoleTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered" style="max-width: 420px;">
         <form method="post" action="" id="deleteRoleForm" class="modal-content border-0" style="border-radius: 20px;">
@@ -521,8 +529,7 @@ $colspan = $canWrite ? 5 : 4;
             <div class="modal-body text-center p-4 pb-3">
                 <div class="rol-del-ico"><i class="bi bi-trash3"></i></div>
                 <h5 class="fw-bold mb-2" id="deleteRoleTitle">Hapus role?</h5>
-                <p class="mb-2 text-muted small">Role berikut akan dihapus dan tindakan ini tidak dapat dibatalkan.
-                </p>
+                <p class="mb-2 text-muted small">Role berikut akan dihapus dan tindakan ini tidak dapat dibatalkan.</p>
                 <strong class="rol-del-name" id="deleteRoleLabel"></strong>
             </div>
             <div class="modal-footer border-0 pt-0 px-4 pb-4 gap-2">

@@ -17,13 +17,42 @@ class RoleSeeder extends Seeder
         ];
 
         foreach ($roles as $role) {
-            // Idempotent: aman dijalankan berulang kali
             if ($this->db->table('roles')->where('code', $role['code'])->countAllResults() === 0) {
                 $this->db->table('roles')->insert($role);
             }
         }
 
-        // Insert dengan id eksplisit tidak menggeser sequence SERIAL, jadi disinkronkan
+        // Sinkronkan sequence SERIAL setelah insert dengan ID eksplisit
         $this->db->query("SELECT setval(pg_get_serial_sequence('roles','id'), (SELECT MAX(id) FROM roles))");
+
+        // Isi matriks hak akses bawaan dari Config\Auth::$permissions ke role_permissions
+        $roleRows     = $this->db->table('roles')->select('id, code')->get()->getResultArray();
+        $roleIdByCode = [];
+        foreach ($roleRows as $r) {
+            $roleIdByCode[$r['code']] = (int) $r['id'];
+        }
+
+        $defaults = config('Auth')->permissions;
+        foreach ($defaults as $feature => $grants) {
+            foreach ($grants as $roleCode => $level) {
+                $roleId = $roleIdByCode[$roleCode] ?? null;
+                if ($roleId === null) {
+                    continue;
+                }
+
+                $exists = $this->db->table('role_permissions')
+                    ->where('role_id', $roleId)
+                    ->where('feature', $feature)
+                    ->countAllResults() > 0;
+
+                if (! $exists) {
+                    $this->db->table('role_permissions')->insert([
+                        'role_id' => $roleId,
+                        'feature' => $feature,
+                        'level'   => $level,
+                    ]);
+                }
+            }
+        }
     }
 }
