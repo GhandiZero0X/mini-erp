@@ -8,7 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Pembaca riwayat perubahan data master & transaksi (tabel master_logs). HANYA-BACA.
+ * Pembaca riwayat perubahan data master, transaksi & autentikasi (tabel master_logs). HANYA-BACA.
  */
 class MasterLogHistoryModel extends Model
 {
@@ -18,7 +18,7 @@ class MasterLogHistoryModel extends Model
     protected $useTimestamps = false;
     protected $allowedFields = [];
 
-    /** Jenis data master & transaksi => label tampilan. */
+    /** Jenis data master, transaksi & autentikasi => label tampilan. */
     public const ENTITY_TYPES = [
         'unit'           => 'Satuan',
         'category'       => 'Kategori',
@@ -29,6 +29,7 @@ class MasterLogHistoryModel extends Model
         'goods_receipt'  => 'Goods Receipt',
         'sales_order'    => 'Sales Order',
         'delivery'       => 'Delivery',
+        'auth'           => 'Login User',
     ];
 
     public const ACTIONS = ['create' => 'Dibuat', 'update' => 'Diubah', 'delete' => 'Dihapus'];
@@ -72,6 +73,11 @@ class MasterLogHistoryModel extends Model
         'cancel_reason'     => 'Alasan Pembatalan',
         'items'             => 'Daftar Item',
         'cancelled_item'    => 'Item Dibatalkan',
+        'username'          => 'Username',
+        'role'              => 'Peran',
+        'reason'            => 'Keterangan',
+        'ip_address'        => 'Alamat IP',
+        'user_agent'        => 'Browser / Perangkat',
     ];
 
     // ==================================================================

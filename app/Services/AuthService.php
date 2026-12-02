@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Libraries\MasterLogger;
 use App\Models\UserModel;
 use Config\Auth as AuthConfig;
 
@@ -13,34 +14,45 @@ class AuthService
 {
     private UserModel $users;
     private AuthConfig $cfg;
+    private ?MasterLogger $logger = null;
 
     /** Hash palsu untuk menyamakan waktu respons saat username tidak ada. */
     private static ?string $dummyHash = null;
 
-    public function __construct(?UserModel $users = null, ?AuthConfig $cfg = null)
+    public function __construct(?UserModel $users = null, ?AuthConfig $cfg = null, ?MasterLogger $logger = null)
     {
-        $this->users = $users ?? new UserModel();
-        $this->cfg   = $cfg ?? config('Auth');
+        $this->users  = $users ?? new UserModel();
+        $this->cfg    = $cfg ?? config('Auth');
+        $this->logger = $logger;
+    }
+
+    private function logger(): MasterLogger
+    {
+        return $this->logger ??= new MasterLogger();
     }
 
     /**
      * Proses login. Pesan gagal tidak membocorkan mana yang salah (VR-02).
      *
+     * @param array{ip_address?:string, user_agent?:string} $meta
      * @return array{ok:bool, message:string}
      */
-    public function attempt(string $username, string $password): array
+    public function attempt(string $username, string $password, array $meta = []): array
     {
         $msg  = $this->cfg->messages;
         $user = $this->users->findForLogin($username);
 
         if ($user === null) {
             $this->burnTime($password);
+            $this->recordLoginLog(null, $username, false, 'Username tidak terdaftar', $meta);
 
             return $this->fail($msg['invalid']);
         }
 
         // VR-16: akun sedang terkunci
         if ($user['is_locked']) {
+            $this->recordLoginLog($user, $username, false, 'Akun sedang terkunci', $meta);
+
             return $this->fail($msg['locked']);
         }
 
@@ -52,6 +64,7 @@ class AuthService
         // A3: akun nonaktif memakai pesan yang sama dengan VR-02
         if (! $user['is_active']) {
             $this->burnTime($password);
+            $this->recordLoginLog($user, $username, false, 'Akun nonaktif', $meta);
 
             return $this->fail($msg['invalid']);
         }
@@ -59,12 +72,18 @@ class AuthService
         // Masa berlaku akun sudah habis
         if ($user['is_expired']) {
             $this->burnTime($password);
+            $this->recordLoginLog($user, $username, false, 'Masa berlaku akun habis', $meta);
 
             return $this->fail($msg['expired']);
         }
 
         if (! password_verify($password, $user['password_hash'])) {
             $result = $this->users->registerFailure($user['id'], $this->cfg->maxLoginAttempts, $this->cfg->lockMinutes);
+            $reason = $result['locked']
+                ? "Password salah (percobaan ke-{$result['count']}, akun dikunci otomatis)"
+                : "Password salah (percobaan ke-{$result['count']})";
+
+            $this->recordLoginLog($user, $username, false, $reason, $meta);
 
             return $this->fail($result['locked'] ? $msg['locked'] : $msg['invalid']);
         }
@@ -75,8 +94,56 @@ class AuthService
         }
         $this->users->markLogin($user['id']);
         $this->startSession($user);
+        $this->recordLoginLog($user, $user['username'], true, null, $meta);
 
         return ['ok' => true, 'message' => ''];
+    }
+
+    /** Catat kegagalan validasi form login sebelum pengecekan database. */
+    public function logValidationFailure(string $username, string $reason, array $meta = []): void
+    {
+        $this->recordLoginLog(null, $username, false, $reason, $meta);
+    }
+
+    /** Simpan riwayat percobaan login ke tabel master_logs. */
+    private function recordLoginLog(?array $user, string $username, bool $success, ?string $reason, array $meta): void
+    {
+        try {
+            $logger   = $this->logger();
+            $entityId = $user !== null ? (int) $user['id'] : 0;
+            $actorId  = $user !== null ? (int) $user['id'] : $logger->seederUserId();
+            $label    = $user !== null
+                ? MasterLogger::label($user, 'username', 'full_name')
+                : ($username !== '' ? $username : '(tanpa username)');
+
+            $values = [
+                'status'     => $success ? 'Berhasil' : 'Gagal',
+                'username'   => $username !== '' ? $username : '(kosong)',
+                'ip_address' => $meta['ip_address'] ?? '-',
+                'user_agent' => $meta['user_agent'] ?? '-',
+            ];
+
+            if ($success && $user !== null) {
+                $values['role'] = $user['role_name'] ?? $user['role_code'] ?? '-';
+            }
+
+            if (! $success && $reason !== null) {
+                $values['reason'] = $reason;
+            }
+
+            $logger->log(
+                'auth',
+                $entityId,
+                $label,
+                MasterLogger::CREATE,
+                null,
+                $values,
+                $actorId
+            );
+        } catch (\Throwable $e) {
+            // Jangan sampai error pencatatan log memblokir proses autentikasi user
+            log_message('error', 'Gagal mencatat log login: ' . $e->getMessage());
+        }
     }
 
     /** Buat sesi baru. ID sesi diganti untuk mencegah session fixation. */

@@ -2,7 +2,7 @@
 /**
  * UI-15 Histori mutasi stok. Variabel: $rows, $pager, $products, $filter, $errors.
  * Filter produk opsional; periode default bulan berjalan; urut dari yang terbaru.
- * Kolom: Stok Awal, Masuk, Keluar, Stok Akhir.
+ * Kolom: Masuk, Keluar, Stok Akhir.
  */
 $this->extend('layouts/main');
 
@@ -132,7 +132,7 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
 /* ---------- Tabel ---------- */
 /* Isi sel tidak turun ke bawah; bila terlalu lebar, tabel digeser ke kiri/kanan */
 .mov-table {
-    min-width: 1100px;
+    min-width: 1020px;
 }
 
 .mov-table th,
@@ -358,10 +358,9 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
         <table class="table table-hover align-middle mb-0 mov-table">
             <thead>
                 <tr>
-                    <th style="width: 150px;">Tanggal</th>
+                    <th style="width: 170px;">Tanggal</th>
                     <th>Produk</th>
                     <th style="width: 120px;">Jenis</th>
-                    <th class="text-end" style="width: 90px;">Stok Awal</th>
                     <th class="text-end" style="width: 90px;">Masuk</th>
                     <th class="text-end" style="width: 90px;">Keluar</th>
                     <th class="text-end" style="width: 90px;">Stok Akhir</th>
@@ -372,7 +371,7 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
             <tbody>
                 <?php if ($rows === []): ?>
                 <tr>
-                    <td colspan="9" class="p-0">
+                    <td colspan="8" class="p-0">
                         <div class="mov-empty">
                             <div class="mov-empty-ico"><i class="bi bi-inbox"></i></div>
                             <h3>Tidak Ada Mutasi</h3>
@@ -390,7 +389,7 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
                         $typeRaw = (string) $r['movement_type'];
                         ?>
                 <tr>
-                    <td><span class="mov-date"><?= esc(format_datetime($r['movement_date'])) ?></span></td>
+                    <td><span class="mov-date"><?= esc(format_datetime($r['movement_date'], true)) ?></span></td>
                     <td>
                         <div class="d-flex align-items-center gap-2 flex-nowrap">
                             <span class="mov-code"><?= esc($r['code']) ?></span>
@@ -402,9 +401,6 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
                         <span class="mov-type-badge <?= $typeBadge($typeRaw) ?>">
                             <?= esc(ucfirst($typeRaw)) ?>
                         </span>
-                    </td>
-                    <td class="text-end" data-th="Stok Awal">
-                        <span class="mov-num"><?= esc($fmt($r['stock_before'])) ?></span>
                     </td>
                     <td class="text-end" data-th="Masuk">
                         <?php if ($in > 0): ?>

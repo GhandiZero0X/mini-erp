@@ -11,7 +11,8 @@ $baseQuery = ['start' => $filter['start'], 'end' => $filter['end']]
         'changed_by'  => $filter['changed_by'] ?: null,
         'q'           => $filter['q'],
     ], static fn ($v) => $v !== null && $v !== '');
-$pageUrl = static fn (int $n): string => site_url('master-logs') . '?' . http_build_query($baseQuery + ['page' => $n]);
+$pageUrl   = static fn (int $n): string => site_url('master-logs') . '?' . http_build_query($baseQuery + ['page' => $n]);
+$exportUrl = site_url('master-logs/download') . '?' . http_build_query($baseQuery);
 
 $actionClass = ['create' => 'is-create', 'update' => 'is-update', 'delete' => 'is-delete'];
 $actionIcon  = ['create' => 'bi-plus-circle', 'update' => 'bi-pencil-square', 'delete' => 'bi-trash3'];
@@ -24,7 +25,7 @@ $firstNo     = ($page - 1) * $perPage;
     position: relative;
     overflow: hidden;
     border-radius: 22px;
-    padding: 1.35rem 1.6rem;
+    padding: 1.25rem 1.5rem;
     color: #fff;
     background: linear-gradient(125deg, #4338ca 0%, #6d4aed 55%, #0ea5c6 130%);
     box-shadow: 0 18px 40px -24px rgba(67, 56, 202, .7);
@@ -48,17 +49,17 @@ $firstNo     = ($page - 1) * $perPage;
 
 .lmlg-head-ico {
     flex: 0 0 auto;
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     display: grid;
     place-items: center;
-    border-radius: 14px;
+    border-radius: 13px;
     background: rgba(255, 255, 255, .2);
-    font-size: 1.35rem;
+    font-size: 1.25rem;
 }
 
 .lmlg-head h2 {
-    font-size: 1.3rem;
+    font-size: 1.22rem;
     font-weight: 800;
     letter-spacing: -.01em;
     margin: 0;
@@ -66,24 +67,31 @@ $firstNo     = ($page - 1) * $perPage;
 
 .lmlg-head p {
     margin: .1rem 0 0;
-    font-size: .86rem;
+    font-size: .82rem;
     opacity: .88;
 }
 
 .lmlg-chip {
     background: rgba(255, 255, 255, .2);
-    padding: .5rem 1rem;
-    border-radius: 12px;
-    font-size: .85rem;
+    padding: .38rem .75rem;
+    border-radius: 10px;
+    font-size: .78rem;
     font-weight: 600;
     backdrop-filter: blur(4px);
     white-space: nowrap;
 }
 
 .lmlg-chip strong {
-    font-size: 1.05rem;
+    font-size: .92rem;
     font-weight: 800;
-    margin-left: .25rem;
+    margin-left: .2rem;
+}
+
+.lmlg-export {
+    padding: .4rem .85rem;
+    border-radius: 10px;
+    font-size: .8rem;
+    white-space: nowrap;
 }
 
 /* ---------- Filter ---------- */
@@ -452,20 +460,23 @@ $firstNo     = ($page - 1) * $perPage;
 </style>
 
 <!-- Header -->
-<div class="lmlg-head d-flex flex-wrap justify-content-between align-items-center gap-3">
+<div class="lmlg-head d-flex flex-wrap flex-xl-nowrap justify-content-between align-items-center gap-3">
     <div class="d-flex align-items-center gap-3">
         <span class="lmlg-head-ico" aria-hidden="true"><i class="bi bi-journal-text"></i></span>
         <div>
             <h2>Riwayat Data Master</h2>
-            <p>Jejak perubahan data master dan transaksi (PO, GR, SO, DO).</p>
+            <p>Jejak perubahan data master, transaksi (PO, GR, SO, DO), dan autentikasi.</p>
         </div>
     </div>
 
-    <div class="d-flex align-items-center gap-2 flex-wrap">
+    <div class="d-flex align-items-center gap-2 flex-wrap flex-md-nowrap">
         <div class="lmlg-chip">Total Catatan: <strong><?= number_format($total, 0, ',', '.') ?></strong></div>
         <div class="lmlg-chip">Dibuat: <strong><?= number_format($byAction['create'], 0, ',', '.') ?></strong></div>
         <div class="lmlg-chip">Diubah: <strong><?= number_format($byAction['update'], 0, ',', '.') ?></strong></div>
         <div class="lmlg-chip">Dihapus: <strong><?= number_format($byAction['delete'], 0, ',', '.') ?></strong></div>
+        <a href="<?= esc($exportUrl) ?>" class="btn btn-light fw-semibold shadow-sm lmlg-export">
+            <i class="bi bi-file-earmark-excel me-1 text-success"></i>Unduh Excel
+        </a>
     </div>
 </div>
 

@@ -179,9 +179,10 @@ $routes->group('', ['filter' => 'auth:stock_movement'], static function ($routes
     $routes->get('stock-movements', 'Inventory::movements');
 });
 
-// Riwayat Data Master: hanya Admin (fitur 'master_log', level R). Selain Admin -> VR-17.
+// Riwayat Data Master & Transaksi: hanya Admin (fitur 'master_log', level R). Selain Admin -> VR-17.
 $routes->group('master-logs', ['filter' => 'auth:master_log'], static function ($routes) {
     $routes->get('', 'MasterLogs::index');
+    $routes->get('download', 'MasterLogs::download');
 });
 
 // ==========================================

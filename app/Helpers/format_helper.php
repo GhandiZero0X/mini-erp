@@ -32,17 +32,18 @@ if (! function_exists('format_date')) {
 }
 
 if (! function_exists('format_datetime')) {
-    /** Waktu (kolom TIMESTAMPTZ) menjadi DD-MM-YYYY HH:MM pada zona waktu aplikasi. */
-    function format_datetime(?string $value): string
+    /** Waktu (kolom TIMESTAMPTZ) menjadi DD-MM-YYYY HH:MM (atau HH:MM:SS) pada zona waktu aplikasi. */
+    function format_datetime(?string $value, bool $withSeconds = false): string
     {
         if ($value === null || $value === '') {
             return '-';
         }
 
         try {
-            $tz = new DateTimeZone(config('App')->appTimezone ?? 'UTC');
+            $tz     = new DateTimeZone(config('App')->appTimezone ?? 'UTC');
+            $format = $withSeconds ? 'd-m-Y H:i:s' : 'd-m-Y H:i';
 
-            return (new DateTimeImmutable($value))->setTimezone($tz)->format('d-m-Y H:i');
+            return (new DateTimeImmutable($value))->setTimezone($tz)->format($format);
         } catch (Throwable) {
             return '-';
         }
