@@ -1,8 +1,14 @@
-# Nusantara Distribusi Tracking (NDT)
+<!-- markdownlint-disable MD033 MD041 -->
+<p align="center">
+  <img src="public/img/Logo.png" alt="Logo Nusantara Distribusi Tracking" width="120">
+</p>
 
-![Logo Nusantara Distribusi Tracking](public/img/Logo.png)
+<h1 align="center">Nusantara Distribusi Tracking (NDT)</h1>
 
-Aplikasi Mini ERP untuk pembelian, penjualan, dan persediaan barang PT Nusantara Distribusi.
+<p align="center">
+  Aplikasi Mini ERP untuk pembelian, penjualan, dan persediaan barang PT Nusantara Distribusi.
+</p>
+<!-- markdownlint-enable MD033 MD041 -->
 
 ---
 
