@@ -1,12 +1,8 @@
-<p align="center">
-  <img src="public/img/Logo.png" alt="Logo Nusantara Distribusi Tracking" width="120">
-</p>
+# Nusantara Distribusi Tracking (NDT)
 
-<h1 align="center">Nusantara Distribusi Tracking (NDT)</h1>
+![Logo Nusantara Distribusi Tracking](public/img/Logo.png)
 
-<p align="center">
-  Aplikasi Mini ERP untuk pembelian, penjualan, dan persediaan barang PT Nusantara Distribusi.
-</p>
+Aplikasi Mini ERP untuk pembelian, penjualan, dan persediaan barang PT Nusantara Distribusi.
 
 ---
 
@@ -37,7 +33,7 @@ dokumen SRS Mini ERP (Inventory & Sales Management System), lihat bagian [Dokume
 
 Alur utama:
 
-```
+```text
 Purchase Order (Draft -> Approved) -> Goods Receipt             -> stok bertambah
 Sales Order (Open -> Selesai)      -> Delivery (Aktif/Terjadwal)-> stok berkurang
 ```
@@ -45,7 +41,7 @@ Sales Order (Open -> Selesai)      -> Delivery (Aktif/Terjadwal)-> stok berkuran
 ## Fitur
 
 | Modul | Isi |
-|---|---|
+| --- | --- |
 | Autentikasi | Login, logout, penguncian akun setelah 5 kali gagal (15 menit), sesi berakhir setelah 30 menit tidak aktif, proteksi CSRF |
 | Master Data | Kategori (dengan kode awalan unik dan deskripsi), Satuan (khusus Admin), Produk (kode otomatis dari awalan kategori, `min_stock` dan `max_stock` opsional, harga beli/jual hanya tampil untuk peran dengan hak ubah), Supplier, Customer, validasi input aman (`InputGuard`) & penghitung karakter |
 | Purchasing | Purchase Order (`Draft`/`Approved`/`Dibatalkan`), ubah PO `Draft`, persetujuan PO dan pembatalan sisa item sebagian (*short-close*) oleh Manajer, otorisasi Manajer saat mengubah harga satuan, peringatan kapasitas `max_stock` (bawaan berupa peringatan; dapat dijadikan batas keras lewat konfigurasi), Goods Receipt (penerimaan bertahap), pembatalan PO dan GR |
@@ -66,7 +62,7 @@ Sales Order (Open -> Selesai)      -> Delivery (Aktif/Terjadwal)-> stok berkuran
 ## Kebutuhan Sistem
 
 | Komponen | Versi / Keterangan |
-|---|---|
+| --- | --- |
 | PHP | `^8.2` (teruji pada 8.5.12) |
 | Ekstensi PHP | `intl`, `mbstring`, `json`, `pgsql` (`pdo_pgsql` opsional), `zip` (untuk Composer & file `.xlsx`), `gd` / `xml` / `dom` (PhpSpreadsheet & PHPUnit), serta `curl` (untuk pengujian konkurensi) |
 | PostgreSQL | Teruji pada 18.7 |
@@ -179,7 +175,7 @@ Jika `seed.defaultPassword` di `.env` diisi `'Password123!'`, semua akun memakai
 adalah `' Password123!'` dengan satu spasi di depan).
 
 | Username | Peran |
-|---|---|
+| --- | --- |
 | `admin` | Admin |
 | `purchasing` | Staf Purchasing |
 | `gudang` | Staf Gudang |
@@ -192,7 +188,7 @@ adalah `' Password123!'` dengan satu spasi di depan).
 ## Hak Akses per Peran
 
 | Fitur | Admin | Purchasing | Gudang | Sales | Manajer |
-|---|:---:|:---:|:---:|:---:|:---:|
+| --- | :---: | :---: | :---: | :---: | :---: |
 | Master data (Kategori, Produk, Supplier, Customer) | Ubah | Lihat | - | Lihat | - |
 | Master satuan (`units`) | Ubah | - | - | - | - |
 | Kelola pengguna | Ubah | - | - | - | - |
@@ -207,6 +203,7 @@ adalah `' Password123!'` dengan satu spasi di depan).
 | Laporan | Semua | Pembelian | Stok | Penjualan, Stok | Semua |
 
 Catatan tambahan:
+
 - Pada daftar **Produk**, harga beli dan harga jual hanya ditampilkan kepada pengguna dengan hak ubah (`master_data` level `W`, yaitu Admin).
 - Hak akses diperiksa di sisi server pada setiap permintaan (`AuthFilter`), bukan hanya dengan menyembunyikan menu. Matriks bawaan didefinisikan di `app/Config/Auth.php` dan disimpan di tabel `role_permissions` sehingga Admin dapat menyesuaikan hak akses modul maupun widget dashboard tiap peran melalui menu **Role**.
 
@@ -227,7 +224,7 @@ Catatan tambahan:
 
 ## Struktur Proyek
 
-```
+```text
 mini-erp/
 ├── app/
 │   ├── Config/              # Auth, Documents, Inventory, Master, Purchasing, Reporting, Sales, Routes, Filters
@@ -260,7 +257,7 @@ mini-erp/
 Dokumen analisis dan pendukung tersedia di folder `dokumen_analisis/` dan `postman/`:
 
 | Dokumen | Lokasi | Isi |
-|---|---|---|
+| --- | --- | --- |
 | BRD | `dokumen_analisis/BRD/` | Kebutuhan bisnis (`BRD_mini_erp.docx`, `BRD_mini_erp_Revisi.docx`) |
 | SRS | `dokumen_analisis/SRS/` | Kebutuhan fungsional dan non-fungsional (FR, BR, VR, NFR), buku tugas, serta diagram Activity, DFD, ERD, dan Use Case |
 | Test Case | `dokumen_analisis/Test Case/` | 37 skenario uji (`TC-01` sampai `TC-37`) di `Test_Case_Mini_ERP.xlsx` dan bukti tangkapan layar di `Dokumentasi Bukti TestCase/` |
@@ -312,7 +309,7 @@ bandingkan jumlah data dan saldo stok dengan database asal.
 ## Pemecahan Masalah
 
 | Masalah | Penyebab dan solusi |
-|---|---|
+| --- | --- |
 | `could not find driver` | Ekstensi `pgsql` belum aktif di `php.ini` |
 | Composer: `zip extension and unzip/7z commands are both missing` | Aktifkan `extension=zip` di `php.ini`, buka terminal baru, lalu ulangi `composer install` |
 | Error `intl` saat `composer install` atau `spark` | Aktifkan `extension=intl` di `php.ini` |
