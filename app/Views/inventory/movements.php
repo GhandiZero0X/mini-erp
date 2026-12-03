@@ -406,14 +406,14 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
                         <?php if ($in > 0): ?>
                         <span class="mov-qty is-up">+<?= esc($fmt($in)) ?></span>
                         <?php else: ?>
-                        <span class="text-muted">-</span>
+                        <span class="mov-num text-muted">0</span>
                         <?php endif; ?>
                     </td>
                     <td class="text-end" data-th="Keluar">
                         <?php if ($out > 0): ?>
                         <span class="mov-qty is-down">-<?= esc($fmt($out)) ?></span>
                         <?php else: ?>
-                        <span class="text-muted">-</span>
+                        <span class="mov-num text-muted">0</span>
                         <?php endif; ?>
                     </td>
                     <td class="text-end" data-th="Stok Akhir">

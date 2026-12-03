@@ -376,7 +376,10 @@
                     </td>
                 </tr>
                 <?php else: ?>
-                <?php foreach ($rows as $r): ?>
+                <?php foreach ($rows as $r):
+                    $in  = (int) $r['total_masuk'];
+                    $out = (int) $r['total_keluar'];
+                ?>
                 <tr>
                     <td><span class="lstk-code"><?= esc($r['code']) ?></span></td>
                     <td>
@@ -394,10 +397,18 @@
                         <span class="lstk-qty text-muted"><?= number_format($r['stok_awal'], 0, ',', '.') ?></span>
                     </td>
                     <td class="text-end" data-th="Masuk">
-                        <span class="lstk-qty is-in">+<?= number_format($r['total_masuk'], 0, ',', '.') ?></span>
+                        <?php if ($in > 0): ?>
+                        <span class="lstk-qty is-in">+<?= number_format($in, 0, ',', '.') ?></span>
+                        <?php else: ?>
+                        <span class="lstk-qty text-muted">0</span>
+                        <?php endif; ?>
                     </td>
                     <td class="text-end" data-th="Keluar">
-                        <span class="lstk-qty is-out">-<?= number_format($r['total_keluar'], 0, ',', '.') ?></span>
+                        <?php if ($out > 0): ?>
+                        <span class="lstk-qty is-out">-<?= number_format($out, 0, ',', '.') ?></span>
+                        <?php else: ?>
+                        <span class="lstk-qty text-muted">0</span>
+                        <?php endif; ?>
                     </td>
                     <td class="text-end" data-th="Stok Akhir">
                         <span class="lstk-qty is-final"><?= number_format($r['stock_akhir'], 0, ',', '.') ?></span>
