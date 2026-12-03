@@ -228,32 +228,31 @@ Catatan tambahan:
 ## Struktur Proyek
 
 ```
-app/
-  Config/        Auth (hak akses dan menu), Documents (status dan awalan nomor),
-                 Inventory, Master, Purchasing, Reporting, Sales, Routes, Filters
-  Controllers/   Tipis: menerima request, memanggil Service/Model, memilih View
-  Services/      Logika bisnis dan validasi (StockService, DocumentNumberService,
-                 PriceAuthorizationService, PurchaseOrderService, SalesOrderService, dst.)
-  Models/        Akses data, query berparameter (termasuk RoleModel, MasterLogHistoryModel, UnitModel)
-  Filters/       AuthFilter dan GuestFilter
-  Helpers/       auth_helper dan format_helper (Rupiah, tanggal, label status)
-  Exceptions/    Exception khusus aplikasi (InsufficientStockException)
-  Language/      File bahasa (pesan)
-  Libraries/     DashboardStats, InputGuard, MasterLogger, ReportWorkbook
-  ThirdParty/    Kode pihak ketiga
-  Views/         Template Bootstrap (layouts/main, partials/char_counter, roles, master_logs, units, dst.)
-  Database/
-    Migrations/  19 tabel (roles, role_permissions sampai stock_movements, termasuk units dan master_logs)
-    Seeds/       Data awal dan data contoh
-public/
-  img/Logo.png   Logo aplikasi
-dokumen_analisis/
-  BRD/           Business Requirements Document
-  Ppt/           Slide presentasi NDT Mini ERP
-  SRS/           Software Requirements Specification & diagram (Activity, DFD, ERD, Use Case)
-  Test Case/     Workbook skenario pengujian & Dokumentasi Bukti TestCase
-postman/         Koleksi request Postman (Mini ERP) dan global workspace
-tests/           Pengujian PHPUnit (termasuk DeliveryConcurrencyTest)
+mini-erp/
+├── app/
+│   ├── Config/              # Auth, Documents, Inventory, Master, Purchasing, Reporting, Sales, Routes, Filters
+│   ├── Controllers/         # Tipis: menerima request, memanggil Service/Model, memilih View
+│   ├── Database/
+│   │   ├── Migrations/      # 19 tabel (roles, role_permissions sampai stock_movements, units, master_logs)
+│   │   └── Seeds/           # Data awal dan data contoh
+│   ├── Exceptions/          # Exception khusus aplikasi (InsufficientStockException)
+│   ├── Filters/             # AuthFilter dan GuestFilter
+│   ├── Helpers/             # auth_helper dan format_helper (Rupiah, tanggal, label status)
+│   ├── Language/            # File bahasa (pesan)
+│   ├── Libraries/           # DashboardStats, InputGuard, MasterLogger, ReportWorkbook
+│   ├── Models/              # Akses data, query berparameter (RoleModel, MasterLogHistoryModel, UnitModel)
+│   ├── Services/            # Logika bisnis & validasi (StockService, DocumentNumberService, PO/SO, dst.)
+│   ├── ThirdParty/          # Kode pihak ketiga
+│   └── Views/               # Template Bootstrap (layouts, partials, roles, master_logs, units, dst.)
+├── dokumen_analisis/
+│   ├── BRD/                 # Business Requirements Document
+│   ├── Ppt/                 # Slide presentasi NDT Mini ERP
+│   ├── SRS/                 # Software Requirements Specification & diagram (Activity, DFD, ERD, Use Case)
+│   └── Test Case/           # Workbook skenario pengujian & Dokumentasi Bukti TestCase
+├── postman/                 # Koleksi request Postman (Mini ERP) dan global workspace
+├── public/
+│   └── img/                 # Aset gambar & logo aplikasi
+└── tests/                   # Pengujian PHPUnit (termasuk DeliveryConcurrencyTest)
 ```
 
 ## Dokumentasi
