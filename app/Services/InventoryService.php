@@ -48,24 +48,24 @@ class InventoryService
 
         $errors = self::validate($in, $this->msg);
 
-        $rows  = [];
-        $pager = null;
+        $rows         = [];
+        $pager        = null;
+        $openingStock = null;
+
         if ($errors === []) {
-            $rows  = $this->movements->listFiltered(
-                $in['product_id'] > 0 ? $in['product_id'] : null,
-                $in['start'],
-                $in['end'],
-                10
-            );
-            $pager = $this->movements->pager;
+            $productId    = $in['product_id'] > 0 ? $in['product_id'] : null;
+            $rows         = $this->movements->listFiltered($productId, $in['start'], $in['end'], 10);
+            $pager        = $this->movements->pager;
+            $openingStock = $this->movements->openingStock($productId, $in['start']);
         }
 
         return [
-            'rows'     => $rows,
-            'pager'    => $pager,
-            'errors'   => $errors,
-            'filter'   => $in,
-            'products' => $this->movements->productOptions(),
+            'rows'         => $rows,
+            'pager'        => $pager,
+            'openingStock' => $openingStock,
+            'errors'       => $errors,
+            'filter'       => $in,
+            'products'     => $this->movements->productOptions(),
         ];
     }
 

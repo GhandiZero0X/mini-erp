@@ -68,12 +68,13 @@ class Inventory extends BaseController
         }
 
         return view('inventory/movements', [
-            'title'    => 'Histori Mutasi Stok',
-            'rows'     => $data['rows'],
-            'pager'    => $data['pager'],
-            'products' => $data['products'],
-            'filter'   => $data['filter'],
-            'errors'   => $data['errors'],
+            'title'        => 'Histori Mutasi Stok',
+            'rows'         => $data['rows'],
+            'pager'        => $data['pager'],
+            'openingStock' => $data['openingStock'],
+            'products'     => $data['products'],
+            'filter'       => $data['filter'],
+            'errors'       => $data['errors'],
         ]);
     }
 }

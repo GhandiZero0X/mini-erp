@@ -1,6 +1,6 @@
 <?php
 /**
- * UI-15 Histori mutasi stok. Variabel: $rows, $pager, $products, $filter, $errors.
+ * UI-15 Histori mutasi stok. Variabel: $rows, $pager, $openingStock, $products, $filter, $errors.
  * Filter produk opsional; periode default bulan berjalan; urut dari yang terbaru.
  * Kolom: Masuk, Keluar, Stok Akhir.
  */
@@ -32,6 +32,17 @@ $refUrl = static function (array $r): ?string {
 };
 
 $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
+
+// Cari informasi produk terpilih untuk label Stok Awal
+$selectedProduct = null;
+if ($filter['product_id'] > 0) {
+    foreach ($products as $p) {
+        if ((int) $p['id'] === $filter['product_id']) {
+            $selectedProduct = $p;
+            break;
+        }
+    }
+}
 ?>
 <?= $this->section('content') ?>
 
@@ -127,6 +138,61 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
 
 .mov-filter-group .form-select {
     max-width: 100%;
+}
+
+/* ---------- Banner Stok Awal ---------- */
+.mov-opening-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1.25rem;
+    padding: .85rem 1.25rem;
+    background: #f4f6ff;
+    border-bottom: 1px solid var(--app-line);
+}
+
+.mov-opening-meta {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    font-size: .86rem;
+    color: #3b4358;
+}
+
+.mov-opening-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: #e0e4ff;
+    color: #4338ca;
+    font-size: 1rem;
+    flex: 0 0 auto;
+}
+
+.mov-opening-val {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .4rem;
+    padding: .3rem .85rem;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid #dfe3ee;
+    font-variant-numeric: tabular-nums;
+}
+
+.mov-opening-val strong {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #4338ca;
+}
+
+.mov-opening-val span {
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--app-muted);
 }
 
 /* ---------- Tabel ---------- */
@@ -350,6 +416,29 @@ $fmt = static fn(int $n): string => number_format($n, 0, ',', '.');
     <?php if (isset($errors['period'])): ?>
     <div class="alert alert-danger rounded-0 border-0 m-0 py-2 text-center">
         <i class="bi bi-exclamation-triangle me-1"></i><?= esc($errors['period']) ?>
+    </div>
+    <?php elseif ($openingStock !== null): ?>
+    <!-- Info Stok Awal Sesuai Filter -->
+    <div class="mov-opening-bar">
+        <div class="mov-opening-meta">
+            <span class="mov-opening-ico"><i class="bi bi-box-seam"></i></span>
+            <div>
+                <div class="fw-bold text-dark">
+                    Stok Awal Periode (per <?= esc(format_date($filter['start'])) ?>)
+                </div>
+                <div class="small text-muted">
+                    <?php if ($selectedProduct !== null): ?>
+                        Produk: <strong><?= esc($selectedProduct['code'] . ' - ' . $selectedProduct['name']) ?></strong>
+                    <?php else: ?>
+                        Cakupan: <strong>Semua Produk</strong> (akumulasi saldo sebelum tanggal mulai)
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+        <div class="mov-opening-val">
+            <strong><?= esc($fmt((int) $openingStock)) ?></strong>
+            <span><?= $selectedProduct !== null && !empty($selectedProduct['unit']) ? esc($selectedProduct['unit']) : 'Unit' ?></span>
+        </div>
     </div>
     <?php endif; ?>
 

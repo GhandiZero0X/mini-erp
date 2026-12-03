@@ -67,11 +67,48 @@ class StockMovementModel extends Model
         return $rows;
     }
 
+    /**
+     * Menghitung saldo stok awal tepat sebelum $startDate.
+     * Jika $productId kosong/null, menghitung akumulasi saldo awal seluruh produk.
+     */
+    public function openingStock(?int $productId, ?string $startDate): int
+    {
+        $balBinds = [];
+        $balSql   = 'SELECT COALESCE(SUM(quantity), 0) AS total FROM stock_balances';
+        if ($productId !== null && $productId > 0) {
+            $balSql .= ' WHERE product_id = ?';
+            $balBinds[] = $productId;
+        }
+        $currentBalance = (int) ($this->db->query($balSql, $balBinds)->getRowArray()['total'] ?? 0);
+
+        $movWhere = [];
+        $movBinds = [];
+        if ($productId !== null && $productId > 0) {
+            $movWhere[] = 'product_id = ?';
+            $movBinds[] = $productId;
+        }
+        if ($startDate !== null && $startDate !== '') {
+            $movWhere[] = 'movement_date >= ?';
+            $movBinds[] = $startDate;
+        }
+
+        $movSql = 'SELECT COALESCE(SUM(quantity_change), 0) AS delta FROM stock_movements';
+        if ($movWhere !== []) {
+            $movSql .= ' WHERE ' . implode(' AND ', $movWhere);
+        }
+        $deltaSinceStart = (int) ($this->db->query($movSql, $movBinds)->getRowArray()['delta'] ?? 0);
+
+        return $currentBalance - $deltaSinceStart;
+    }
+
     /** Pilihan produk untuk filter (opsional di UI-15). */
     public function productOptions(): array
     {
-        return $this->db->table('products')->select('id, code, name')
-            ->orderBy('lower(name)', 'ASC', false)->orderBy('id', 'ASC')
+        return $this->db->table('products p')
+            ->select('p.id, p.code, p.name, un.code AS unit')
+            ->join('units un', 'un.id = p.unit_id', 'left')
+            ->orderBy('lower(p.name)', 'ASC', false)
+            ->orderBy('p.id', 'ASC')
             ->get()->getResultArray();
     }
 }
